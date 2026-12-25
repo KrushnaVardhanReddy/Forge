@@ -1,6 +1,7 @@
 use axum::{body::Body, Router};
 use forge_config::ForgeConfig;
 use http_body_util::BodyExt;
+#[cfg(feature = "desktop")]
 use tao::{
     dpi::LogicalSize,
     event::{Event, WindowEvent},
@@ -9,6 +10,7 @@ use tao::{
 };
 use thiserror::Error;
 use tower::ServiceExt;
+#[cfg(feature = "desktop")]
 use wry::WebViewBuilder;
 
 #[derive(Debug, Error)]
@@ -17,8 +19,10 @@ pub enum CoreError {
     InvalidUri(String),
     #[error("router dispatch failed: {0}")]
     Dispatch(String),
+    #[cfg(feature = "desktop")]
     #[error("webview error: {0}")]
     WebView(String),
+    #[cfg(feature = "web")]
     #[error("io error: {0}")]
     Io(#[from] std::io::Error),
 }
@@ -42,11 +46,13 @@ impl ForgeApp {
     }
 
     /// Binds a TCP listener to the given address for the web target.
+    #[cfg(feature = "web")]
     pub async fn bind_web_listener(addr: &str) -> Result<tokio::net::TcpListener, CoreError> {
         Ok(tokio::net::TcpListener::bind(addr).await?)
     }
 
     /// Serves the given `axum::Router` on a bound TCP listener.
+    #[cfg(feature = "web")]
     pub async fn serve_listener(
         listener: tokio::net::TcpListener,
         router: Router,
@@ -56,6 +62,7 @@ impl ForgeApp {
     }
 
     /// Runs the Forge application as a web server using `config.web.host` and `config.web.port`.
+    #[cfg(feature = "web")]
     pub async fn run_web(self) -> Result<(), CoreError> {
         let addr = format!("{}:{}", self.config.web.host, self.config.web.port);
         let listener = Self::bind_web_listener(&addr).await?;
@@ -110,6 +117,7 @@ pub async fn dispatch_protocol_request(
         .map_err(|e| CoreError::Dispatch(e.to_string()))
 }
 
+#[cfg(feature = "desktop")]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct DesktopOptions {
     pub devtools: bool,
@@ -117,10 +125,12 @@ pub struct DesktopOptions {
     pub verbose: bool,
 }
 
+#[cfg(feature = "desktop")]
 pub fn run_desktop(app: ForgeApp) -> Result<(), CoreError> {
     run_desktop_with_options(app, DesktopOptions::default())
 }
 
+#[cfg(feature = "desktop")]
 pub fn run_desktop_with_options(
     app: ForgeApp,
     options: DesktopOptions,
@@ -228,6 +238,7 @@ mod tests {
             )
     }
 
+    #[cfg(feature = "desktop")]
     #[test]
     fn desktop_options_defaults_and_fields() {
         let default_opts = DesktopOptions::default();
@@ -292,6 +303,7 @@ mod tests {
         assert_eq!(res.status(), StatusCode::NOT_FOUND);
     }
 
+    #[cfg(feature = "web")]
     #[tokio::test]
     async fn serves_web_requests_over_tcp() {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};

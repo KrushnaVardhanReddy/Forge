@@ -146,3 +146,15 @@ Binary name: `forge` (in `crates/forge-cli`).
   - Loads `forge.config.toml` from the current working directory.
   - Builds the same static asset `axum::Router` serving `src/frontend/`.
   - Starts the web server via `ForgeApp::new(config, router).run_web().await`.
+
+
+---
+
+## 7. Cargo Feature Flags (`forge-core`)
+
+`forge-core` exposes `desktop` and `web` Cargo features, both enabled by default:
+- `default = ["desktop", "web"]`
+- `desktop = ["dep:tao", "dep:wry", "tokio/rt-multi-thread"]`
+  - Gates `DesktopOptions`, `run_desktop`, `run_desktop_with_options`, `CoreError::WebView`, and desktop unit tests.
+- `web = ["tokio/net"]`
+  - Gates `ForgeApp::bind_web_listener`, `ForgeApp::serve_listener`, `ForgeApp::run_web`, `CoreError::Io`, and web unit tests.
