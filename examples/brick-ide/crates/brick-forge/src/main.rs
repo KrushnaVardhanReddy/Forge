@@ -139,6 +139,7 @@ fn build_router(state: AppState) -> Router {
         .route("/shell.js", get(serve_js))
         .route("/vendor/htmx.min.js", get(serve_htmx_js))
         .route("/vendor/alpine.min.js", get(serve_alpine_js))
+        .route("/palette", get(render_palette))
         .route("/favicon.ico", get(|| async { StatusCode::NO_CONTENT }))
         .merge(api_routes)
         .route("/__forge/mcp/logs", get(mcp_logs))
@@ -206,6 +207,10 @@ async fn serve_alpine_js() -> Response {
         include_str!("../../../src-tauri/ui/vendor/alpine.min.js"),
     )
         .into_response()
+}
+
+async fn render_palette() -> Html<&'static str> {
+    Html(r#"<div class="palette-results"><div class="palette-empty">Type a command or file name...</div></div>"#)
 }
 
 async fn list_buffers(State(state): State<AppState>) -> Json<Value> {
