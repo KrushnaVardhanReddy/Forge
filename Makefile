@@ -1,4 +1,4 @@
-.PHONY: build test clippy check demo-create demo-serve demo-dev clean
+.PHONY: build test clippy check demo-create demo-serve demo-dev clean cleanup
 
 CARGO_JOBS ?= -j 4
 DEMO_DIR ?= /tmp/forge-demo
@@ -25,4 +25,7 @@ demo-dev: demo-create
 
 clean:
 	cargo clean
+	cargo clean --manifest-path examples/todo-app/Cargo.toml
 	rm -rf "$(DEMO_DIR)"
+
+cleanup: clean
