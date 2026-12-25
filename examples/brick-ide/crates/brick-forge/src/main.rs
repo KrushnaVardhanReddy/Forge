@@ -139,6 +139,7 @@ fn build_router(state: AppState) -> Router {
         .route("/shell.js", get(serve_js))
         .route("/vendor/htmx.min.js", get(serve_htmx_js))
         .route("/vendor/alpine.min.js", get(serve_alpine_js))
+        .route("/favicon.ico", get(|| async { StatusCode::NO_CONTENT }))
         .merge(api_routes)
         .route("/__forge/mcp/logs", get(mcp_logs))
         .with_state(state)
@@ -254,14 +255,23 @@ async fn render_slot(
     State(state): State<AppState>,
     Path(slot_name): Path<String>,
 ) -> (StatusCode, Response) {
-    let slot = match serde_json::from_value::<UiSlot>(json!(slot_name)) {
-        Ok(slot) => slot,
-        Err(_) => {
-            return (
-                StatusCode::BAD_REQUEST,
-                Json(json!({ "error": format!("unknown slot: {slot_name}") })).into_response(),
-            );
-        }
+    let slot = match slot_name.as_str() {
+        "left-sidebar" => UiSlot::LeftSidebar,
+        "main-editor" => UiSlot::MainEditor,
+        "bottom-panel" => UiSlot::BottomPanel,
+        "right-sidebar" => UiSlot::RightSidebar,
+        "status-bar" => UiSlot::StatusBar,
+        "command-palette" => UiSlot::CommandPalette,
+        "modal" => UiSlot::Modal,
+        _ => match serde_json::from_value::<UiSlot>(json!(slot_name)) {
+            Ok(slot) => slot,
+            Err(_) => {
+                return (
+                    StatusCode::BAD_REQUEST,
+                    Json(json!({ "error": format!("unknown slot: {slot_name}") })).into_response(),
+                );
+            }
+        },
     };
     match state.host.slots().render_slot(slot) {
         Ok(fragment) => (StatusCode::OK, Html(fragment.into_inner()).into_response()),
