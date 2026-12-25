@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BrickIDE — Microkernel Shell</title>
+  <script src="./vendor/htmx.min.js"></script>
+  <script src="./shell.js"></script>
+  <script defer src="./vendor/alpine.min.js"></script>
+  <link rel="stylesheet" href="./shell.css">
+</head>
+<body x-data="brickShell()" x-init="init()">
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-dot"></span>
+      <span>BrickIDE</span>
+      <span style="color: var(--muted); font-weight: 400;">Microkernel Core</span>
+    </div>
+    <button type="button" class="quick-open-pill" title="Quick Open (Ctrl+P)" x-on:click="openPalette()">
+      <span>Search files &amp; commands…</span>
+      <kbd>Ctrl+P</kbd>
+    </button>
+    <div class="toolbar">
+      <nav class="menubar" aria-label="Application menu bar" x-on:click.outside="closeMenu()">
+        <div class="menu" id="menu-file">
+          <button
+            type="button"
+            class="menu-button"
+            :aria-expanded="fileMenuExpanded"
+            x-on:click="toggleFileMenu()"
+            x-text="fileMenuLabel"
+          >File</button>
+          <div class="menu-dropdown" x-show="isFileMenuOpen" x-cloak>
+            <button type="button" class="menu-item" x-on:click="newBuffer()">New Buffer</button>
+            <button type="button" class="menu-item" x-on:click="openFileModal()">Open File…</button>
+            <button type="button" class="menu-item" x-on:click="openWorkspaceModal()">Open Folder…</button>
+            <button type="button" class="menu-item" x-on:click="save()">Save</button>
+            <button type="button" class="menu-item" x-on:click="openSaveAsModal()">Save As…</button>
+            <button type="button" class="menu-item" x-on:click="closeActiveBuffer()">Close Buffer</button>
+            <button type="button" class="menu-item" x-on:click="revertActiveBuffer()">Revert Buffer</button>
+          </div>
+        </div>
+        <div class="menu" id="menu-edit">
+          <button
+            type="button"
+            class="menu-button"
+            :aria-expanded="editMenuExpanded"
+            x-on:click="toggleEditMenu()"
+            x-text="editMenuLabel"
+          >Edit</button>
+          <div class="menu-dropdown" x-show="isEditMenuOpen" x-cloak>
+            <button type="button" class="menu-item" x-on:click="undo()">Undo</button>
+            <button type="button" class="menu-item" x-on:click="redo()">Redo</button>
+          </div>
+        </div>
+        <div class="menu" id="menu-view">
+          <button
+            type="button"
+            class="menu-button"
+            :aria-expanded="viewMenuExpanded"
+            x-on:click="toggleViewMenu()"
+            x-text="viewMenuLabel"
+          >View</button>
+          <div class="menu-dropdown" x-show="isViewMenuOpen" x-cloak>
+            <button
+              type="button"
+              class="menu-item"
+              x-on:click="toggleBricks()"
+              x-text="brickManagerMenuLabel"
+            >Show Brick Manager</button>
+            <button
+              type="button"
+              class="menu-item"
+              x-on:click="toggleEvents()"
+              x-text="eventBusMenuLabel"
+            >Show Event Bus</button>
+          </div>
+        </div>
+      </nav>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <nav class="activity-bar" aria-label="Activity Bar">
+      <button type="button" class="activity-btn" title="Explorer" x-on:click="hideBricks()">📁</button>
+      <button type="button" class="activity-btn" title="Search" x-on:click="openPalette()">🔍</button>
+      <button type="button" class="activity-btn" title="Source Control" x-on:click="toggleEvents()">⎇</button>
+      <button type="button" class="activity-btn" :class="bricksButtonClass" title="Bricks" x-on:click="toggleBricks()">🧱</button>
+    </nav>
+    <aside class="sidebar">
+      <section id="brick-manager-panel" class="brick-panel" x-show="showBricks">
+        <div class="brick-header">
+          <div>
+            <h3>Brick Manager</h3>
+            <span class="brick-id">Pure Core · Explicit Load &amp; Slots</span>
+          </div>
+          <button type="button" class="btn-ghost" x-on:click="refreshBricks()">Rescan</button>
+        </div>
+
+        <div class="brick-manager-list">
+          <template x-if="hasNoBricks">
+            <p style="margin:0;color:var(--muted);font-size:0.75rem;">No Bricks discovered yet.</p>
+          </template>
+          <template x-for="b in bricks" :key="b.id">
+            <div class="brick-manager-row">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:0.35rem;">
+                <strong x-text="b.name"></strong>
+                <div style="display:flex;gap:0.25rem;align-items:center;">
+                  <span class="badge" :class="b.badgeClass" x-text="b.tier"></span>
+                  <template x-if="b.is_theme">
+                    <span class="badge badge-clean">theme</span>
+                  </template>
+                </div>
+              </div>
+              <div class="brick-id" x-text="b.id"></div>
+              <template x-if="b.error">
+                <div style="color:var(--warn);font-size:0.72rem;" x-text="b.error"></div>
+              </template>
+              <div class="brick-manager-controls">
+                <select
+                  aria-label="Brick Slot"
+                  style="flex:1;min-width:0;padding:0.2rem 0.35rem;font-size:0.72rem;"
+                  :value="b.slotValue"
+                  :data-brick-id="b.id"
+                  x-on:change="onBrickSlotChange"
+                >
+                  <option value="" x-text="b.defaultSlotLabel"></option>
+                  <option value="LeftSidebar">LeftSidebar</option>
+                  <option value="RightSidebar">RightSidebar</option>
+                  <option value="BottomPanel">BottomPanel</option>
+                  <option value="StatusBar">StatusBar</option>
+                  <option value="MainEditor">MainEditor</option>
+                  <option value="CommandPalette">CommandPalette</option>
+                  <option value="Modal">Modal</option>
+                </select>
+                <button
+                  type="button"
+                  :class="b.toggleButtonClass"
+                  :disabled="b.toggleDisabled"
+                  :data-brick-id="b.id"
+                  x-on:click="onToggleBrick"
+                  x-text="b.toggleLabel"
+                ></button>
+              </div>
+            </div>
+          </template>
+        </div>
+      </section>
+
+      <div class="slot-label">Slot: LeftSidebar</div>
+      <div
+        id="slot-left-sidebar-host"
+        hx-get="/slots/left-sidebar"
+        hx-trigger="load, brick:slot-refresh from:body"
+        hx-target="#slot-left-sidebar-host"
+        hx-swap="innerHTML"
+      >
+        <div id="slot-left-sidebar">
+          <div class="brick-panel">No Bricks mounted in LeftSidebar.</div>
+        </div>
+      </div>
+
+      <section class="event-drawer" x-show="showEvents">
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+          <strong>Event Bus</strong>
+          <button
+            type="button"
+            class="btn-ghost"
+            hx-get="/events"
+            hx-trigger="load, brick:event from:body"
+            hx-target="#event-feed-list"
+            hx-swap="outerHTML"
+          >
+            Refresh
+          </button>
+        </div>
+        <ul id="event-feed-list" class="event-list">
+          <li>Waiting for events...</li>
+        </ul>
+      </section>
+    </aside>
+
+    <div class="center-column">
+      <section class="editor-pane">
+        <div
+          id="buffer-tabs-host"
+          hx-get="/buffers"
+          hx-trigger="load, buffer:opened from:body, buffer:active_changed from:body, buffer:closed from:body, buffer:saved from:body, workspace:file_saved from:body"
+          hx-swap="innerHTML"
+        ></div>
+        <div
+          id="slot-main-editor-host"
+          class="main-editor-slots"
+          hx-get="/slots/main-editor"
+          hx-trigger="load, brick:slot-refresh from:body"
+          hx-target="#slot-main-editor-host"
+          hx-swap="innerHTML"
+        >
+          <div id="slot-main-editor"></div>
+        </div>
+        <textarea
+          class="editor-textarea"
+          spellcheck="false"
+          placeholder="Start typing in BrickIDE..."
+          x-show="showFallbackEditor"
+          x-model="content"
+          x-on:input.debounce.75ms="syncBuffer()"
+        ></textarea>
+      </section>
+
+      <section class="bottom-panel">
+        <div class="slot-label">Slot: BottomPanel</div>
+        <div
+          id="slot-bottom-panel-host"
+          hx-get="/slots/bottom-panel"
+          hx-trigger="load, brick:slot-refresh from:body"
+          hx-target="#slot-bottom-panel-host"
+          hx-swap="innerHTML"
+        >
+          <div id="slot-bottom-panel"></div>
+        </div>
+      </section>
+    </div>
+
+    <aside class="sidebar sidebar-right">
+      <div class="slot-label">Slot: RightSidebar</div>
+      <div
+        id="slot-right-sidebar-host"
+        hx-get="/slots/right-sidebar"
+        hx-trigger="load, brick:slot-refresh from:body"
+        hx-target="#slot-right-sidebar-host"
+        hx-swap="innerHTML"
+      >
+        <div id="slot-right-sidebar">
+          <div class="brick-panel">No Bricks mounted in RightSidebar.</div>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <footer class="statusbar">
+    <span>
+      Buffer #<span x-text="bufferIdLabel">-</span>
+      · v<span x-text="version">1</span>
+      · <span x-text="dirtyLabel">Saved</span>
+    </span>
+    <div
+      id="slot-status-bar-host"
+      class="statusbar-slots"
+      hx-get="/slots/status-bar"
+      hx-trigger="load, brick:slot-refresh from:body"
+      hx-target="#slot-status-bar-host"
+      hx-swap="innerHTML"
+    >
+      <div id="slot-status-bar"></div>
+    </div>
+    <span>Zero-build UI: Tauri IPC + HTMX + Alpine.js</span>
+  </footer>
+
+  <div
+    id="slot-command-palette-host"
+    class="command-palette-host"
+    hx-get="/slots/command-palette"
+    hx-trigger="load, brick:slot-refresh from:body"
+    hx-target="#slot-command-palette-host"
+    hx-swap="innerHTML"
+  >
+    <div id="slot-command-palette"></div>
+  </div>
+
+  <div
+    id="slot-modal-host"
+    class="modal-host"
+    hx-get="/slots/modal"
+    hx-trigger="load, brick:slot-refresh from:body"
+    hx-target="#slot-modal-host"
+    hx-swap="innerHTML"
+  >
+    <div id="slot-modal"></div>
+  </div>
+
+</body>
+</html>

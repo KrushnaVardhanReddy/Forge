@@ -1,0 +1,15 @@
+[app]
+name = "BrickIDE"
+version = "0.1.0"
+
+[window]
+title = "BrickIDE"
+width = 1280
+height = 800
+
+[web]
+host = "127.0.0.1"
+port = 31338
+
+[database]
+path = "data/brick-ide.db"

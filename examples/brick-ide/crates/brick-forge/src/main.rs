@@ -1,0 +1,380 @@
+use std::collections::VecDeque;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+
+use axum::extract::{Path, State};
+use axum::http::{header, StatusCode};
+use axum::response::{Html, IntoResponse, Response};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use brick_core::loader::{BrickLoader, DiscoveryConfig};
+use brick_core::BrickHost;
+use brick_sdk::{BrickEvent, UiSlot};
+use forge_config::ForgeConfig;
+use forge_core::ForgeApp;
+use forge_mcp::ForgeMcpServer;
+use serde::Deserialize;
+use serde_json::{json, Value};
+
+const MAX_RECENT_EVENTS: usize = 100;
+const INITIAL_BUFFER_TEXT: &str =
+    "Welcome to BrickIDE!\nType here to test live Buffer -> EventBus -> HTMX updates.\n";
+
+const INDEX_HTML: &str = include_str!("../../../src-tauri/ui/index.html");
+const SHELL_CSS: &str = include_str!("../../../src-tauri/ui/shell.css");
+const SHELL_JS: &str = include_str!("../../../src-tauri/ui/shell.js");
+
+#[derive(Clone)]
+struct AppState {
+    host: Arc<BrickHost>,
+    discovery: DiscoveryConfig,
+    events: Arc<Mutex<VecDeque<BrickEvent>>>,
+    mcp: Arc<ForgeMcpServer>,
+}
+
+impl AppState {
+    fn new(workspace_root: Option<PathBuf>) -> Self {
+        let host = match &workspace_root {
+            Some(root) => BrickHost::with_workspace(root),
+            None => BrickHost::new(),
+        };
+        let discovery = DiscoveryConfig {
+            workspace_root,
+            user_plugins_dir: None,
+            allow_workspace_override: true,
+        };
+
+        let events = Arc::new(Mutex::new(VecDeque::with_capacity(MAX_RECENT_EVENTS)));
+        let events_ref = Arc::clone(&events);
+        let _ = host.bus().subscribe(
+            "forge-ui-bridge",
+            "*",
+            Arc::new(move |event| {
+                if let Ok(mut log) = events_ref.lock() {
+                    if log.len() >= MAX_RECENT_EVENTS {
+                        log.pop_front();
+                    }
+                    log.push_back(event.clone());
+                }
+                Ok(())
+            }),
+        );
+
+        let _ = host.buffers().create_untitled(INITIAL_BUFFER_TEXT);
+        let mcp = Arc::new(ForgeMcpServer::new(None, false));
+
+        Self {
+            host,
+            discovery,
+            events,
+            mcp,
+        }
+    }
+}
+
+fn detect_workspace_root() -> Option<PathBuf> {
+    let cwd = std::env::current_dir().ok()?;
+    if cwd.join("bricks").is_dir() {
+        return Some(cwd);
+    }
+    cwd.parent()
+        .filter(|parent| parent.join("bricks").is_dir())
+        .map(PathBuf::from)
+}
+
+fn load_config() -> ForgeConfig {
+    let candidates = [
+        PathBuf::from("forge.config.toml"),
+        PathBuf::from("examples/brick-ide/forge.config.toml"),
+    ];
+    for path in candidates {
+        if path.exists() {
+            if let Ok(cfg) = ForgeConfig::from_file(&path) {
+                return cfg;
+            }
+        }
+    }
+    ForgeConfig::from_str(
+        r#"
+[app]
+name = "BrickIDE"
+version = "0.1.0"
+
+[window]
+title = "BrickIDE"
+width = 1280
+height = 800
+
+[web]
+host = "127.0.0.1"
+port = 31338
+"#,
+    )
+    .expect("embedded default ForgeConfig must be valid")
+}
+
+fn build_router(state: AppState) -> Router {
+    Router::new()
+        .route("/", get(serve_index))
+        .route("/shell.css", get(serve_css))
+        .route("/shell.js", get(serve_js))
+        .route("/api/buffers", get(list_buffers).post(create_buffer))
+        .route("/api/buffers/active", get(active_buffer))
+        .route("/api/slots/{slot}", get(render_slot))
+        .route("/api/bricks", get(list_bricks))
+        .route("/api/bricks/load", post(load_brick))
+        .route("/api/bricks/unload", post(unload_brick))
+        .route("/api/command", post(dispatch_command))
+        .route("/api/events", get(recent_events))
+        .route("/__forge/mcp/logs", get(mcp_logs))
+        .with_state(state)
+}
+
+async fn serve_index() -> Html<&'static str> {
+    Html(INDEX_HTML)
+}
+
+async fn serve_css() -> Response {
+    (
+        [(header::CONTENT_TYPE, "text/css; charset=utf-8")],
+        SHELL_CSS,
+    )
+        .into_response()
+}
+
+async fn serve_js() -> Response {
+    (
+        [(
+            header::CONTENT_TYPE,
+            "application/javascript; charset=utf-8",
+        )],
+        SHELL_JS,
+    )
+        .into_response()
+}
+
+async fn list_buffers(State(state): State<AppState>) -> Json<Value> {
+    let buffers = state.host.buffers().list();
+    Json(json!(buffers))
+}
+
+async fn active_buffer(State(state): State<AppState>) -> (StatusCode, Json<Value>) {
+    match state.host.buffers().active_buffer() {
+        Ok(buf) => (StatusCode::OK, Json(json!(buf))),
+        Err(err) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": err.to_string() })),
+        ),
+    }
+}
+
+#[derive(Deserialize)]
+struct CreateBufferRequest {
+    #[serde(default)]
+    initial_content: String,
+}
+
+async fn create_buffer(
+    State(state): State<AppState>,
+    Json(req): Json<CreateBufferRequest>,
+) -> (StatusCode, Json<Value>) {
+    match state.host.buffers().create_untitled(&req.initial_content) {
+        Ok(id) => {
+            let _ = state.host.buffers().set_active_buffer(id);
+            match state.host.buffers().get(id) {
+                Ok(snap) => (StatusCode::CREATED, Json(json!(snap))),
+                Err(err) => (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    Json(json!({ "error": err.to_string() })),
+                ),
+            }
+        }
+        Err(err) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": err.to_string() })),
+        ),
+    }
+}
+
+async fn render_slot(
+    State(state): State<AppState>,
+    Path(slot_name): Path<String>,
+) -> (StatusCode, Response) {
+    let slot = match serde_json::from_value::<UiSlot>(json!(slot_name)) {
+        Ok(slot) => slot,
+        Err(_) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({ "error": format!("unknown slot: {slot_name}") })).into_response(),
+            );
+        }
+    };
+    match state.host.slots().render_slot(slot) {
+        Ok(fragment) => (StatusCode::OK, Html(fragment.into_inner()).into_response()),
+        Err(err) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": err.to_string() })).into_response(),
+        ),
+    }
+}
+
+async fn list_bricks(State(state): State<AppState>) -> Json<Value> {
+    let discovered = BrickLoader::discover(&state.discovery);
+    let loaded = state.host.loaded_bricks();
+    Json(json!({
+        "discovered": discovered.len(),
+        "loaded": loaded,
+    }))
+}
+
+#[derive(Deserialize)]
+struct BrickIdRequest {
+    brick_id: String,
+}
+
+async fn load_brick(
+    State(state): State<AppState>,
+    Json(req): Json<BrickIdRequest>,
+) -> (StatusCode, Json<Value>) {
+    let discovered = BrickLoader::discover(&state.discovery);
+    let Some(entry) = discovered
+        .into_iter()
+        .find(|item| item.id.as_deref() == Some(req.brick_id.as_str()) || item.dir_name == req.brick_id)
+    else {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(json!({ "error": format!("brick '{}' not found", req.brick_id) })),
+        );
+    };
+
+    match BrickLoader::load_from_dir(&state.host, &entry.path) {
+        Ok(id) => {
+            state.mcp.push_log(format!("loaded brick: {id}")).await;
+            (StatusCode::OK, Json(json!({ "loaded": id })))
+        }
+        Err(err) => (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": err.to_string() })),
+        ),
+    }
+}
+
+async fn unload_brick(
+    State(state): State<AppState>,
+    Json(req): Json<BrickIdRequest>,
+) -> (StatusCode, Json<Value>) {
+    match state.host.unload_brick(&req.brick_id) {
+        Ok(()) => {
+            state
+                .mcp
+                .push_log(format!("unloaded brick: {}", req.brick_id))
+                .await;
+            (StatusCode::OK, Json(json!({ "unloaded": req.brick_id })))
+        }
+        Err(err) => (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": err.to_string() })),
+        ),
+    }
+}
+
+#[derive(Deserialize)]
+struct DispatchCommandRequest {
+    command: String,
+    #[serde(default)]
+    payload: Value,
+}
+
+async fn dispatch_command(
+    State(state): State<AppState>,
+    Json(req): Json<DispatchCommandRequest>,
+) -> (StatusCode, Json<Value>) {
+    match state.host.bus().dispatch_command(&req.command, req.payload) {
+        Ok(res) => (StatusCode::OK, Json(res)),
+        Err(err) => (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": err.to_string() })),
+        ),
+    }
+}
+
+async fn recent_events(State(state): State<AppState>) -> Json<Value> {
+    let events: Vec<BrickEvent> = state
+        .events
+        .lock()
+        .map(|guard| guard.iter().cloned().collect())
+        .unwrap_or_default();
+    Json(json!(events))
+}
+
+async fn mcp_logs(State(state): State<AppState>) -> (StatusCode, Json<Value>) {
+    match state.mcp.call_tool("forge.debug.logs", json!({})).await {
+        Ok(val) => (StatusCode::OK, Json(val)),
+        Err(err) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": err.to_string() })),
+        ),
+    }
+}
+
+#[tokio::main]
+async fn main() {
+    let web_mode = std::env::args().any(|arg| arg == "--web");
+    let config = load_config();
+    let state = AppState::new(detect_workspace_root());
+    state
+        .mcp
+        .push_log(format!(
+            "BrickIDE starting (mode={})",
+            if web_mode { "web" } else { "desktop" }
+        ))
+        .await;
+
+    let router = build_router(state);
+    let app = ForgeApp::new(config, router);
+
+    if web_mode {
+        if let Err(err) = app.run_web().await {
+            eprintln!("BrickIDE web error: {err}");
+            std::process::exit(1);
+        }
+    } else if let Err(err) = forge_core::run_desktop(app) {
+        eprintln!("BrickIDE desktop error: {err}");
+        std::process::exit(1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::http::Request;
+
+    #[tokio::test]
+    async fn mcp_logs_and_buffers_routes_respond() {
+        let state = AppState::new(None);
+        state.mcp.push_log("test log entry").await;
+        let app = build_router(state);
+
+        let logs_res = forge_core::dispatch_protocol_request(
+            app.clone(),
+            Request::builder()
+                .uri("/__forge/mcp/logs")
+                .body(Vec::new())
+                .expect("request"),
+        )
+        .await
+        .expect("response");
+        assert_eq!(logs_res.status(), StatusCode::OK);
+
+        let buffers_res = forge_core::dispatch_protocol_request(
+            app,
+            Request::builder()
+                .uri("/api/buffers")
+                .body(Vec::new())
+                .expect("request"),
+        )
+        .await
+        .expect("response");
+        assert_eq!(buffers_res.status(), StatusCode::OK);
+    }
+}

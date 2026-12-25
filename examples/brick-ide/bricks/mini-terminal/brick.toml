@@ -1,0 +1,28 @@
+[brick]
+id = "@official/mini-terminal"
+name = "Mini Terminal"
+version = "0.1.0"
+sdk = "^0.1"
+tier = "sidecar"
+enabled = true
+
+[ui]
+slot = "BottomPanel"
+title = "Terminal"
+priority = 10
+
+[permissions]
+capabilities = [
+  "sidecar:spawn",
+  "terminal:exec",
+  "events:subscribe",
+  "events:publish",
+  "commands:register",
+  "ui:slot",
+]
+
+[sidecar]
+command = "./server.py"
+args = []
+startup_timeout_ms = 5000
+restart_policy = "never"

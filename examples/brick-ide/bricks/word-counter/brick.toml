@@ -1,0 +1,16 @@
+[brick]
+id = "@official/word-counter"
+name = "Word Counter"
+version = "0.1.0"
+sdk = "^0.1"
+tier = "ui"
+enabled = true
+
+[ui]
+slot = "LeftSidebar"
+title = "Word Counter"
+priority = 10
+entry = "ui/index.html"
+
+[permissions]
+capabilities = ["buffer:read", "events:subscribe", "ui:slot"]

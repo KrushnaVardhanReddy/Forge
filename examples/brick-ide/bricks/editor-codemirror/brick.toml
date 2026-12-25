@@ -1,0 +1,17 @@
+[brick]
+id = "@official/editor-codemirror"
+name = "CodeMirror Editor"
+version = "0.1.0"
+sdk = "^0.1"
+tier = "ui"
+enabled = true
+
+[ui]
+slot = "MainEditor"
+entry = "ui/index.html"
+title = "CodeMirror Editor"
+priority = 100
+island = true
+
+[permissions]
+capabilities = ["ui:slot"]

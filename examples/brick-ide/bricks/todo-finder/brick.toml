@@ -1,0 +1,27 @@
+[brick]
+id = "@official/todo-finder"
+name = "TODO Finder"
+version = "0.1.0"
+sdk = "^0.1"
+tier = "wasm"
+enabled = true
+
+[ui]
+slot = "RightSidebar"
+title = "TODOs"
+priority = 20
+
+[wasm]
+entry = "plugin.wasm"
+memory_limit_bytes = 16777216
+fuel_limit = 5000000
+
+[permissions]
+capabilities = [
+  "fs:read",
+  "buffer:read",
+  "events:subscribe",
+  "commands:register",
+  "commands:execute",
+  "ui:slot",
+]

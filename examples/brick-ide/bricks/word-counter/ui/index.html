@@ -1,0 +1,109 @@
+<section
+  class="brick-panel"
+  x-data="{
+    showDetails: true,
+    bufferId: null,
+    words: 0,
+    lines: 1,
+    chars: 0,
+    version: 1,
+    isDirty: false,
+    applySnapshot(snap) {
+      if (!snap) {
+        this.bufferId = null;
+        this.words = 0;
+        this.lines = 1;
+        this.chars = 0;
+        this.version = 1;
+        this.isDirty = false;
+        return;
+      }
+      const text = snap.content || '';
+      const trimmed = text.trim();
+      this.bufferId = snap.id ?? null;
+      this.words = trimmed.length === 0 ? 0 : trimmed.split(/\s+/).length;
+      this.lines = text.length === 0 ? 1 : text.split('\n').length;
+      this.chars = Array.from(text).length;
+      this.version = snap.version ?? 1;
+      this.isDirty = Boolean(snap.is_dirty);
+    },
+    async refresh() {
+      try {
+        const tauri = window.__TAURI__;
+        if (tauri && tauri.core && typeof tauri.core.invoke === 'function') {
+          const snap = await tauri.core.invoke('get_active_buffer');
+          this.applySnapshot(snap);
+          return;
+        }
+        const res = await fetch('/buffers/active');
+        if (res.ok) {
+          this.applySnapshot(await res.json());
+        }
+      } catch (err) {
+        console.error('word-counter refresh error:', err);
+      }
+    }
+  }"
+  x-init="refresh()"
+  x-on:brick:buffer-changed.window="refresh()"
+  x-on:brick:buffer-opened.window="refresh()"
+  x-on:brick:buffer-saved.window="refresh()"
+  x-on:brick:buffer-closed.window="refresh()"
+>
+  <header class="brick-header">
+    <div>
+      <h3>Word Counter</h3>
+      <span class="brick-id">@official/word-counter</span>
+    </div>
+    <button
+      type="button"
+      class="btn-ghost"
+      x-on:click="showDetails = !showDetails"
+      x-text="showDetails ? 'Hide' : 'Show'"
+    >
+      Hide
+    </button>
+  </header>
+
+  <div class="brick-metrics" x-show="showDetails">
+    <div class="metric">
+      <span class="metric-label">Words</span>
+      <strong class="metric-value" x-text="words">0</strong>
+    </div>
+    <div class="metric">
+      <span class="metric-label">Lines</span>
+      <strong class="metric-value" x-text="lines">1</strong>
+    </div>
+    <div class="metric">
+      <span class="metric-label">Chars</span>
+      <strong class="metric-value" x-text="chars">0</strong>
+    </div>
+  </div>
+
+  <div class="brick-meta" x-show="showDetails">
+    <span>
+      Buffer <span x-text="bufferId === null ? 'None' : '#' + bufferId">None</span>
+      · v<span x-text="version">1</span>
+    </span>
+    <span
+      class="badge"
+      :class="isDirty ? 'badge-dirty' : 'badge-clean'"
+      x-text="isDirty ? 'Modified' : 'Saved'"
+    >
+      Saved
+    </span>
+  </div>
+
+  <div class="brick-actions">
+    <button
+      type="button"
+      class="btn-primary"
+      x-on:click="refresh()"
+      hx-get="/buffers/active"
+      hx-trigger="click"
+      hx-swap="none"
+    >
+      Recount
+    </button>
+  </div>
+</section>

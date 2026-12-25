@@ -1,0 +1,27 @@
+[package]
+name = "brick-ide"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "brick_ide_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[[bin]]
+name = "brick-ide"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+brick-core = { path = "../crates/brick-core" }
+brick-sdk = { path = "../crates/brick-sdk" }
+serde.workspace = true
+serde_json.workspace = true
+tauri = { version = "2", features = [] }
+thiserror.workspace = true
+
+[dev-dependencies]
+tauri = { version = "2", features = ["test"] }

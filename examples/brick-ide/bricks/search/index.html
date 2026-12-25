@@ -1,0 +1,35 @@
+<div class="brick-search-modal" x-data="{ regex: false, caseSensitive: false }">
+  <div class="brick-search-header">
+    <strong>Search &amp; Replace</strong>
+    <button type="button"
+            hx-post="/files/close"
+            hx-target="#slot-modal-host"
+            hx-swap="innerHTML">Close</button>
+  </div>
+
+  <div class="brick-search-row-controls">
+    <input type="text" name="query" placeholder="Search workspace..." required />
+    <input type="text" name="file_glob" placeholder="Files (e.g. *.rs)" />
+    <label><input type="checkbox" name="regex" value="true" x-model="regex" /> Regex</label>
+    <label><input type="checkbox" name="case_sensitive" value="true" x-model="caseSensitive" /> Case</label>
+    <button type="button"
+            hx-post="/commands/search.open"
+            hx-include="closest .brick-search-modal"
+            hx-target="#slot-modal-host"
+            hx-swap="innerHTML">Search</button>
+  </div>
+
+  <div class="brick-search-row-controls">
+    <input type="text" name="find" placeholder="Find in active buffer..." required />
+    <input type="text" name="replace" placeholder="Replace with..." />
+    <button type="button"
+            hx-post="/commands/search.replace_all"
+            hx-include="closest .brick-search-modal"
+            hx-target="#slot-modal-host"
+            hx-swap="innerHTML">Replace All</button>
+  </div>
+
+  <div class="brick-search-results">
+    <p class="brick-search-empty">Enter a query to search the workspace.</p>
+  </div>
+</div>

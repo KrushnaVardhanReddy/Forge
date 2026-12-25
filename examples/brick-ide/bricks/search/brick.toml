@@ -1,0 +1,15 @@
+[brick]
+id = "@official/search"
+name = "Search & Replace"
+version = "0.1.0"
+tier = "ui"
+sdk = "^0.1"
+description = "Workspace search and buffer replace modal"
+
+[ui]
+slot = "Modal"
+entry = "index.html"
+priority = 20
+
+[permissions]
+capabilities = ["ui:slot", "commands:register", "commands:execute", "events:subscribe"]

@@ -1,0 +1,19 @@
+[package]
+name = "brick-file-explorer"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[workspace]
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+brick-sdk = { path = "../../crates/brick-sdk" }
+serde_json = "1"
+
+[profile.release]
+opt-level = "s"
+lto = true
+strip = "symbols"

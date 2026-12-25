@@ -1,0 +1,21 @@
+[brick]
+id = "@official/theme-nord"
+name = "Nord Theme"
+version = "0.1.0"
+tier = "ui"
+sdk = "^0.1"
+enabled = true
+
+[theme]
+name = "Nord"
+slot = "StatusBar"
+vars = { bg = "#2e3440", fg = "#eceff4", accent = "#88c0d0", surface = "#3b4252" }
+
+[ui]
+slot = "StatusBar"
+title = "Nord Theme"
+priority = 50
+entry = "ui/index.html"
+
+[permissions]
+capabilities = ["ui:slot"]

@@ -1,0 +1,16 @@
+[brick]
+id = "@official/welcome-panel"
+name = "Welcome Panel"
+version = "0.1.0"
+sdk = "^0.1"
+tier = "ui"
+enabled = true
+
+[ui]
+slot = "RightSidebar"
+title = "Welcome"
+priority = 10
+entry = "ui/index.html"
+
+[permissions]
+capabilities = ["ui:slot"]

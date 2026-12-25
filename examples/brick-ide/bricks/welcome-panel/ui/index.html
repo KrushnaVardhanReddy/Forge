@@ -1,0 +1,49 @@
+<section class="brick-panel" x-data="{ collapsed: false, dismissed: false }" x-show="!dismissed">
+  <header class="brick-header">
+    <div>
+      <h3>Welcome to BrickIDE</h3>
+      <span class="brick-id">@official/welcome-panel</span>
+    </div>
+    <div style="display:flex; gap:0.25rem;">
+      <button
+        type="button"
+        class="btn-ghost"
+        x-on:click="collapsed = !collapsed"
+        x-text="collapsed ? 'Expand' : 'Collapse'"
+      >
+        Collapse
+      </button>
+      <button
+        type="button"
+        class="btn-ghost"
+        x-on:click="dismissed = true"
+        aria-label="Dismiss welcome panel"
+      >
+        Dismiss
+      </button>
+    </div>
+  </header>
+
+  <div x-show="!collapsed" style="display:flex; flex-direction:column; gap:0.5rem; font-size:0.78rem;">
+    <p style="margin:0; color:var(--muted); line-height:1.45;">
+      Microkernel editor powered by runtime-discovered Bricks communicating over the Event &amp; Command Bus.
+    </p>
+    <div style="display:flex; flex-direction:column; gap:0.35rem;">
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <span>Tier 1 · UI-Only</span>
+        <span class="badge badge-clean">HTMX + Alpine</span>
+      </div>
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <span>Tier 2 · WASM</span>
+        <span class="badge badge-clean">wasmtime sandbox</span>
+      </div>
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <span>Tier 3 · Sidecar</span>
+        <span class="badge badge-dirty">JSON-RPC stdio</span>
+      </div>
+    </div>
+    <div class="brick-meta" style="border-top:1px solid var(--border); padding-top:0.45rem;">
+      <span>Edit <code>ui/index.html</code> for instant hot-reload</span>
+    </div>
+  </div>
+</section>

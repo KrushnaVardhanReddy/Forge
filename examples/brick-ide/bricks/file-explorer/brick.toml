@@ -1,0 +1,27 @@
+[brick]
+id = "@official/file-explorer"
+name = "File Explorer"
+version = "0.1.0"
+sdk = "^0.1"
+tier = "wasm"
+enabled = true
+
+[ui]
+slot = "LeftSidebar"
+title = "Explorer"
+priority = 20
+
+[wasm]
+entry = "plugin.wasm"
+memory_limit_bytes = 16777216
+fuel_limit = 5000000
+
+[permissions]
+capabilities = [
+  "fs:read",
+  "events:subscribe",
+  "events:publish",
+  "commands:register",
+  "commands:execute",
+  "ui:slot",
+]

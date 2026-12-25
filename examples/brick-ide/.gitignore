@@ -1,0 +1,25 @@
+# Rust / Cargo
+target/
+**/target/
+**/*.rs.bk
+*.pdb
+
+# BrickIDE local runtime / plugins / cache
+.brick/
+*.log
+
+# Tauri / Web / Node (in case external Brick examples use any)
+dist/
+node_modules/
+
+# OS & Editor files
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
+.idea/
+.vscode/
+
+# Graphify generated output
+graphify-out/

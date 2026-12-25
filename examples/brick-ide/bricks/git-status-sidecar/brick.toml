@@ -1,0 +1,27 @@
+[brick]
+id = "@official/git-status-sidecar"
+name = "Git Status"
+version = "0.1.0"
+sdk = "^0.1"
+tier = "sidecar"
+enabled = true
+
+[ui]
+slot = "RightSidebar"
+title = "Git Status"
+priority = 30
+
+[permissions]
+capabilities = [
+  "sidecar:spawn",
+  "fs:read",
+  "events:subscribe",
+  "commands:register",
+  "ui:slot",
+]
+
+[sidecar]
+command = "./server.py"
+args = []
+startup_timeout_ms = 5000
+restart_policy = "never"
