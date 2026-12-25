@@ -2,14 +2,15 @@ use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-use axum::extract::{Path, State};
+use axum::extract::{Path, Request, State};
 use axum::http::{header, StatusCode};
+use axum::middleware::{self, Next};
 use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use brick_core::loader::{BrickLoader, DiscoveryConfig};
 use brick_core::BrickHost;
-use brick_sdk::{BrickEvent, UiSlot};
+use brick_sdk::{BrickEvent, BufferId, TextEdit, UiSlot};
 use forge_config::ForgeConfig;
 use forge_core::ForgeApp;
 use forge_mcp::ForgeMcpServer;
@@ -114,20 +115,49 @@ port = 31338
 }
 
 fn build_router(state: AppState) -> Router {
-    Router::new()
-        .route("/", get(serve_index))
-        .route("/shell.css", get(serve_css))
-        .route("/shell.js", get(serve_js))
+    let api_routes = Router::new()
         .route("/api/buffers", get(list_buffers).post(create_buffer))
         .route("/api/buffers/active", get(active_buffer))
+        .route("/api/buffers/content", post(set_buffer_content))
+        .route("/api/buffers/undo", post(undo_buffer))
+        .route("/api/buffers/redo", post(redo_buffer))
         .route("/api/slots/{slot}", get(render_slot))
         .route("/api/bricks", get(list_bricks))
         .route("/api/bricks/load", post(load_brick))
         .route("/api/bricks/unload", post(unload_brick))
+        .route("/api/bricks/slot", post(set_brick_slot))
         .route("/api/command", post(dispatch_command))
         .route("/api/events", get(recent_events))
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            log_api_errors,
+        ));
+
+    Router::new()
+        .route("/", get(serve_index))
+        .route("/shell.css", get(serve_css))
+        .route("/shell.js", get(serve_js))
+        .merge(api_routes)
         .route("/__forge/mcp/logs", get(mcp_logs))
         .with_state(state)
+}
+
+async fn log_api_errors(
+    State(state): State<AppState>,
+    req: Request,
+    next: Next,
+) -> Response {
+    let method = req.method().clone();
+    let uri = req.uri().path().to_string();
+    let res = next.run(req).await;
+    let status = res.status();
+    if status.is_client_error() || status.is_server_error() {
+        state
+            .mcp
+            .push_log(format!("API error: {method} {uri} -> {status}"))
+            .await;
+    }
+    res
 }
 
 async fn serve_index() -> Html<&'static str> {
@@ -214,6 +244,125 @@ async fn render_slot(
         Err(err) => (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(json!({ "error": err.to_string() })).into_response(),
+        ),
+    }
+}
+
+#[derive(Deserialize)]
+struct SetBufferContentRequest {
+    buffer_id: BufferId,
+    content: String,
+}
+
+async fn set_buffer_content(
+    State(state): State<AppState>,
+    Json(req): Json<SetBufferContentRequest>,
+) -> (StatusCode, Json<Value>) {
+    let current = match state.host.buffers().get(req.buffer_id) {
+        Ok(snap) => snap,
+        Err(err) => {
+            return (
+                StatusCode::NOT_FOUND,
+                Json(json!({ "error": err.to_string() })),
+            );
+        }
+    };
+    let edit = TextEdit::Replace {
+        start: 0,
+        end: current.content.len(),
+        text: req.content,
+    };
+    if let Err(err) = state.host.buffers().apply_edit(req.buffer_id, edit) {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": err.to_string() })),
+        );
+    }
+    match state.host.buffers().get(req.buffer_id) {
+        Ok(snap) => (StatusCode::OK, Json(json!(snap))),
+        Err(err) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": err.to_string() })),
+        ),
+    }
+}
+
+#[derive(Deserialize)]
+struct BufferIdRequest {
+    buffer_id: BufferId,
+}
+
+async fn undo_buffer(
+    State(state): State<AppState>,
+    Json(req): Json<BufferIdRequest>,
+) -> (StatusCode, Json<Value>) {
+    if let Err(err) = state.host.buffers().undo(req.buffer_id) {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": err.to_string() })),
+        );
+    }
+    match state.host.buffers().get(req.buffer_id) {
+        Ok(snap) => (StatusCode::OK, Json(json!(snap))),
+        Err(err) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": err.to_string() })),
+        ),
+    }
+}
+
+async fn redo_buffer(
+    State(state): State<AppState>,
+    Json(req): Json<BufferIdRequest>,
+) -> (StatusCode, Json<Value>) {
+    if let Err(err) = state.host.buffers().redo(req.buffer_id) {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": err.to_string() })),
+        );
+    }
+    match state.host.buffers().get(req.buffer_id) {
+        Ok(snap) => (StatusCode::OK, Json(json!(snap))),
+        Err(err) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": err.to_string() })),
+        ),
+    }
+}
+
+#[derive(Deserialize)]
+struct SetBrickSlotRequest {
+    brick_id: String,
+    slot: Option<String>,
+}
+
+async fn set_brick_slot(
+    State(state): State<AppState>,
+    Json(req): Json<SetBrickSlotRequest>,
+) -> (StatusCode, Json<Value>) {
+    let Some(slot_name) = req.slot else {
+        return match state.host.clear_brick_slot(&req.brick_id) {
+            Ok(()) => (StatusCode::OK, Json(json!({ "cleared": req.brick_id }))),
+            Err(err) => (
+                StatusCode::BAD_REQUEST,
+                Json(json!({ "error": err.to_string() })),
+            ),
+        };
+    };
+    let slot = match serde_json::from_value::<UiSlot>(json!(slot_name)) {
+        Ok(slot) => slot,
+        Err(_) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({ "error": format!("unknown slot: {slot_name}") })),
+            );
+        }
+    };
+    match state.host.set_brick_slot(&req.brick_id, slot) {
+        Ok(()) => (StatusCode::OK, Json(json!({ "brick_id": req.brick_id, "slot": slot_name }))),
+        Err(err) => (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": err.to_string() })),
         ),
     }
 }

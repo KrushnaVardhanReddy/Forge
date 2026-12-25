@@ -21,12 +21,24 @@
       return null;
     }
 
-    (function setupHtmxTauriBridge() {
+    async function apiFetch(url, options = {}) {
+      const res = await fetch(url, {
+        headers: { "Content-Type": "application/json", ...(options.headers || {}) },
+        ...options,
+      });
+      if (!res.ok) {
+        const text = await res.text().catch(() => "");
+        throw new Error(`API ${options.method || "GET"} ${url} failed (${res.status}): ${text}`);
+      }
+      const contentType = res.headers.get("content-type") || "";
+      if (contentType.includes("application/json")) {
+        return res.json();
+      }
+      return res.text();
+    }
+
+    (function setupHtmxApiBridge() {
       document.addEventListener("htmx:beforeRequest", function (evt) {
-        const tauri = window.__TAURI__;
-        if (!tauri || !tauri.core || typeof tauri.core.invoke !== "function") {
-          return;
-        }
         const path = evt.detail?.pathInfo?.requestPath || "";
         if (
           !path.startsWith("/slots/") &&
@@ -48,8 +60,25 @@
           "innerHTML";
         const params = collectRequestParams(evt);
 
-        tauri.core
-          .invoke("htmx_request", { method: method, path: path, params: params })
+        let apiPromise;
+        if (path.startsWith("/commands/")) {
+          const command = path.slice("/commands/".length);
+          apiPromise = apiFetch("/api/command", {
+            method: "POST",
+            body: JSON.stringify({ command: command, payload: params || {} }),
+          }).then((data) => (typeof data === "string" ? data : ""));
+        } else {
+          const apiPath = "/api" + path;
+          const opts = { method: method };
+          if (method !== "GET" && params) {
+            opts.body = JSON.stringify(params);
+          }
+          apiPromise = apiFetch(apiPath, opts).then((data) =>
+            typeof data === "string" ? data : JSON.stringify(data)
+          );
+        }
+
+        apiPromise
           .then(function (html) {
             if (swapStyle === "none") {
               return;
@@ -61,7 +90,7 @@
             }
           })
           .catch(function (err) {
-            console.error("HTMX Tauri bridge error:", err);
+            console.error("HTMX API bridge error:", err);
           });
       });
     })();
@@ -211,12 +240,13 @@
           }
         },
         async init() {
-          const tauri = window.__TAURI__;
-          if (!tauri || !tauri.core) return;
-
-          const snap = await tauri.core.invoke("get_active_buffer");
-          if (snap) {
-            this.applySnapshot(snap);
+          try {
+            const snap = await apiFetch("/api/buffers/active");
+            if (snap) {
+              this.applySnapshot(snap);
+            }
+          } catch (err) {
+            console.error("Failed to load active buffer:", err);
           }
 
           await this.refreshBricks();
@@ -280,73 +310,6 @@
             }
           });
 
-          if (tauri.event && typeof tauri.event.listen === "function") {
-            await tauri.event.listen("ui:slot_refresh", () => {
-              window.addEventListener("brick:editor-fallback", (evt) => {
-            this.mainEditorFallback = Boolean(evt.detail && evt.detail.active);
-          });
-
-          document.addEventListener("htmx:afterSwap", (evt) => {
-            const target = evt.detail?.target;
-            if (target && target.id === "slot-main-editor-host") {
-              const onlyEmptyPlaceholder =
-                target.children.length === 1 &&
-                target.firstElementChild.id === "slot-main-editor" &&
-                target.firstElementChild.innerHTML.trim() === "";
-              this.mainEditorOccupied = target.children.length > 0 && !onlyEmptyPlaceholder;
-              if (!this.mainEditorOccupied) {
-                this.mainEditorFallback = false;
-              }
-            }
-          });
-
-          document.body.dispatchEvent(new CustomEvent("brick:slot-refresh"));
-            });
-            await tauri.event.listen("brick:event", (event) => {
-              document.body.dispatchEvent(new CustomEvent("brick:event"));
-              const topic = event && event.payload && event.payload.topic;
-              if (typeof topic === "string" && topic.length > 0) {
-                const domTopic = "brick:" + topic.replace(/:/g, "-");
-                window.dispatchEvent(new CustomEvent(domTopic, { detail: event.payload }));
-                if (
-                  topic === "buffer:opened" ||
-                  topic === "buffer:active_changed" ||
-                  topic === "buffer:closed" ||
-                  topic === "workspace:file_saved"
-                ) {
-                  this.refreshEditor();
-                }
-                if (
-                  topic === "brick:loaded" ||
-                  topic === "brick:unloaded" ||
-                  topic === "brick:slot_changed" ||
-                  topic === "brick:theme_changed"
-                ) {
-                  this.refreshBricks();
-                  window.addEventListener("brick:editor-fallback", (evt) => {
-            this.mainEditorFallback = Boolean(evt.detail && evt.detail.active);
-          });
-
-          document.addEventListener("htmx:afterSwap", (evt) => {
-            const target = evt.detail?.target;
-            if (target && target.id === "slot-main-editor-host") {
-              const onlyEmptyPlaceholder =
-                target.children.length === 1 &&
-                target.firstElementChild.id === "slot-main-editor" &&
-                target.firstElementChild.innerHTML.trim() === "";
-              this.mainEditorOccupied = target.children.length > 0 && !onlyEmptyPlaceholder;
-              if (!this.mainEditorOccupied) {
-                this.mainEditorFallback = false;
-              }
-            }
-          });
-
-          document.body.dispatchEvent(new CustomEvent("brick:slot-refresh"));
-                }
-              }
-            });
-          }
-
           window.addEventListener("brick:editor-fallback", (evt) => {
             this.mainEditorFallback = Boolean(evt.detail && evt.detail.active);
           });
@@ -372,10 +335,8 @@
           this.openMenu = this.openMenu === name ? null : name;
         },
         async refreshEditor() {
-          const tauri = window.__TAURI__;
-          if (!tauri || !tauri.core) return;
           try {
-            const snap = await tauri.core.invoke("get_active_buffer");
+            const snap = await apiFetch("/api/buffers/active");
             if (snap) {
               this.applySnapshot(snap);
             }
@@ -384,15 +345,9 @@
           }
         },
         async openModal(path) {
-          const tauri = window.__TAURI__;
-          if (!tauri || !tauri.core) return;
           this.openMenu = null;
           try {
-            const html = await tauri.core.invoke("htmx_request", {
-              method: "GET",
-              path: path,
-              params: null,
-            });
+            const html = await apiFetch("/api" + path);
             const host = document.querySelector("#slot-modal-host");
             if (host) {
               host.innerHTML = html;
@@ -435,36 +390,24 @@
           if (!host || host.innerHTML === "") {
             return;
           }
-          const tauri = window.__TAURI__;
-          if (tauri && tauri.core) {
-            try {
-              await tauri.core.invoke("htmx_request", {
-                method: "GET",
-                path: "/files/close",
-                params: null,
-              });
-            } catch (err) {
-              console.error("Failed to close modal:", err);
-            }
-          }
           host.innerHTML = "";
         },
         async newBuffer() {
-          const tauri = window.__TAURI__;
-          if (!tauri || !tauri.core) return;
           this.openMenu = null;
           try {
-            const snap = await tauri.core.invoke("create_buffer", { initialContent: "" });
+            const snap = await apiFetch("/api/buffers", {
+              method: "POST",
+              body: JSON.stringify({ initial_content: "" }),
+            });
             this.applySnapshot(snap);
           } catch (err) {
             console.error("Failed to create buffer:", err);
           }
         },
         async refreshBricks() {
-          const tauri = window.__TAURI__;
-          if (!tauri || !tauri.core) return;
           try {
-            const rawBricks = await tauri.core.invoke("list_bricks");
+            const data = await apiFetch("/api/bricks");
+            const rawBricks = Array.isArray(data) ? data : (data.loaded || []);
             this.bricks = rawBricks.map((b) => ({
               ...b,
               badgeClass: b.loaded ? "badge-clean" : "badge-dirty",
@@ -479,66 +422,35 @@
           }
         },
         async toggleBrick(brick) {
-          const tauri = window.__TAURI__;
-          if (!tauri || !tauri.core) return;
           try {
             if (brick.loaded) {
-              await tauri.core.invoke("unload_brick", { brickId: brick.id });
+              await apiFetch("/api/bricks/unload", {
+                method: "POST",
+                body: JSON.stringify({ brick_id: brick.id }),
+              });
             } else {
-              await tauri.core.invoke("load_brick", { brickId: brick.id });
+              await apiFetch("/api/bricks/load", {
+                method: "POST",
+                body: JSON.stringify({ brick_id: brick.id }),
+              });
             }
             await this.refreshBricks();
-            window.addEventListener("brick:editor-fallback", (evt) => {
-            this.mainEditorFallback = Boolean(evt.detail && evt.detail.active);
-          });
-
-          document.addEventListener("htmx:afterSwap", (evt) => {
-            const target = evt.detail?.target;
-            if (target && target.id === "slot-main-editor-host") {
-              const onlyEmptyPlaceholder =
-                target.children.length === 1 &&
-                target.firstElementChild.id === "slot-main-editor" &&
-                target.firstElementChild.innerHTML.trim() === "";
-              this.mainEditorOccupied = target.children.length > 0 && !onlyEmptyPlaceholder;
-              if (!this.mainEditorOccupied) {
-                this.mainEditorFallback = false;
-              }
-            }
-          });
-
-          document.body.dispatchEvent(new CustomEvent("brick:slot-refresh"));
+            document.body.dispatchEvent(new CustomEvent("brick:slot-refresh"));
           } catch (err) {
             console.error("Brick lifecycle toggle error:", err);
           }
         },
         async changeBrickSlot(brickId, slotValue) {
-          const tauri = window.__TAURI__;
-          if (!tauri || !tauri.core) return;
           try {
-            await tauri.core.invoke("set_brick_slot", {
-              brickId: brickId,
-              slot: slotValue ? slotValue : null,
+            await apiFetch("/api/bricks/slot", {
+              method: "POST",
+              body: JSON.stringify({
+                brick_id: brickId,
+                slot: slotValue ? slotValue : null,
+              }),
             });
             await this.refreshBricks();
-            window.addEventListener("brick:editor-fallback", (evt) => {
-            this.mainEditorFallback = Boolean(evt.detail && evt.detail.active);
-          });
-
-          document.addEventListener("htmx:afterSwap", (evt) => {
-            const target = evt.detail?.target;
-            if (target && target.id === "slot-main-editor-host") {
-              const onlyEmptyPlaceholder =
-                target.children.length === 1 &&
-                target.firstElementChild.id === "slot-main-editor" &&
-                target.firstElementChild.innerHTML.trim() === "";
-              this.mainEditorOccupied = target.children.length > 0 && !onlyEmptyPlaceholder;
-              if (!this.mainEditorOccupied) {
-                this.mainEditorFallback = false;
-              }
-            }
-          });
-
-          document.body.dispatchEvent(new CustomEvent("brick:slot-refresh"));
+            document.body.dispatchEvent(new CustomEvent("brick:slot-refresh"));
           } catch (err) {
             console.error("Brick slot change error:", err);
           }
@@ -551,17 +463,19 @@
           this.isDirty = snap.is_dirty;
         },
         async syncBuffer() {
-          const tauri = window.__TAURI__;
-          if (!tauri || !tauri.core || this.bufferId === null) return;
+          if (this.bufferId === null) return;
           // Capture the target buffer and content at input time: if the active buffer is
           // switched (explorer open, core command) while this debounced call is in flight,
           // the stale result must never clobber the newly active buffer's editor state.
           const targetId = this.bufferId;
           const targetContent = this.content;
           try {
-            const snap = await tauri.core.invoke("set_buffer_content", {
-              bufferId: targetId,
-              content: targetContent,
+            const snap = await apiFetch("/api/buffers/content", {
+              method: "POST",
+              body: JSON.stringify({
+                buffer_id: targetId,
+                content: targetContent,
+              }),
             });
             if (snap && snap.id === this.bufferId) {
               this.version = snap.version;
@@ -572,28 +486,42 @@
           }
         },
         async undo() {
-          const tauri = window.__TAURI__;
-          if (!tauri || !tauri.core || this.bufferId === null) return;
-          const snap = await tauri.core.invoke("undo_buffer", { bufferId: this.bufferId });
-          this.applySnapshot(snap);
+          if (this.bufferId === null) return;
+          try {
+            const snap = await apiFetch("/api/buffers/undo", {
+              method: "POST",
+              body: JSON.stringify({ buffer_id: this.bufferId }),
+            });
+            this.applySnapshot(snap);
+          } catch (err) {
+            console.error("Undo failed:", err);
+          }
         },
         async redo() {
-          const tauri = window.__TAURI__;
-          if (!tauri || !tauri.core || this.bufferId === null) return;
-          const snap = await tauri.core.invoke("redo_buffer", { bufferId: this.bufferId });
-          this.applySnapshot(snap);
+          if (this.bufferId === null) return;
+          try {
+            const snap = await apiFetch("/api/buffers/redo", {
+              method: "POST",
+              body: JSON.stringify({ buffer_id: this.bufferId }),
+            });
+            this.applySnapshot(snap);
+          } catch (err) {
+            console.error("Redo failed:", err);
+          }
         },
         async save() {
-          const tauri = window.__TAURI__;
-          if (!tauri || !tauri.core || this.bufferId === null) return;
+          if (this.bufferId === null) return;
           this.openMenu = null;
           // Buffers already tied to a workspace file persist in place via core.save_file;
           // untitled buffers route through the Save As modal flow.
           if (this.bufferPath) {
             try {
-              await tauri.core.invoke("dispatch_command", {
-                command: "core.save_file",
-                payload: {},
+              await apiFetch("/api/command", {
+                method: "POST",
+                body: JSON.stringify({
+                  command: "core.save_file",
+                  payload: {},
+                }),
               });
               await this.refreshEditor();
             } catch (err) {
