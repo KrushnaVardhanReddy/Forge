@@ -9,7 +9,7 @@ height = 600
 
 [web]
 host = "127.0.0.1"
-port = 3000
+port = 31337
 
 [database]
 path = "data/todo.db"
