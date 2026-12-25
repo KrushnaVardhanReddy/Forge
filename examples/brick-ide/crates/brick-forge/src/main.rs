@@ -137,6 +137,8 @@ fn build_router(state: AppState) -> Router {
         .route("/", get(serve_index))
         .route("/shell.css", get(serve_css))
         .route("/shell.js", get(serve_js))
+        .route("/vendor/htmx.min.js", get(serve_htmx_js))
+        .route("/vendor/alpine.min.js", get(serve_alpine_js))
         .merge(api_routes)
         .route("/__forge/mcp/logs", get(mcp_logs))
         .with_state(state)
@@ -179,6 +181,28 @@ async fn serve_js() -> Response {
             "application/javascript; charset=utf-8",
         )],
         SHELL_JS,
+    )
+        .into_response()
+}
+
+async fn serve_htmx_js() -> Response {
+    (
+        [(
+            header::CONTENT_TYPE,
+            "application/javascript; charset=utf-8",
+        )],
+        include_str!("../../../src-tauri/ui/vendor/htmx.min.js"),
+    )
+        .into_response()
+}
+
+async fn serve_alpine_js() -> Response {
+    (
+        [(
+            header::CONTENT_TYPE,
+            "application/javascript; charset=utf-8",
+        )],
+        include_str!("../../../src-tauri/ui/vendor/alpine.min.js"),
     )
         .into_response()
 }
