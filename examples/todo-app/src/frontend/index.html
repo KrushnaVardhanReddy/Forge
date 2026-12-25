@@ -54,7 +54,7 @@
 </head>
 <body>
     <h1>Forge Todo</h1>
-    <form hx-post="/tasks" hx-target="#task-list" hx-swap="beforeend" hx-on::after-request="this.reset()">
+    <form hx-post="/wrong-endpoint" hx-target="#task-list" hx-swap="beforeend" hx-on::after-request="this.reset()">
         <input type="text" name="title" placeholder="Add a new task..." required />
         <button type="submit">Add</button>
     </form>
