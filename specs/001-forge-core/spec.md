@@ -93,3 +93,18 @@ filesystem = []
   - `web.host` is empty or whitespace-only.
   - `web.port == 0`.
   - `database.path` is empty or whitespace-only.
+
+---
+
+## 6. Public API (`forge-core`)
+
+- **`ForgeApp`**:
+  - `ForgeApp::new(config: ForgeConfig, router: axum::Router) -> Self`
+  - `config(&self) -> &ForgeConfig`
+  - `router(&self) -> &axum::Router`
+- **`dispatch_protocol_request`**:
+  - `pub async fn dispatch_protocol_request(router: axum::Router, request: http::Request<Vec<u8>>) -> Result<http::Response<Vec<u8>>, CoreError>`
+  - Maps `forge://app/...` URIs to relative paths (`/...`), preserving HTTP method, headers (e.g. `HX-Request`), query string, and body, and dispatches in-process via `tower::ServiceExt::oneshot`.
+  - Returns `http::Response<Vec<u8>>` (including `404 Not Found` for unknown routes).
+- **`run_desktop(app: ForgeApp) -> Result<(), CoreError>`**:
+  - Launches a `tao` event loop and `wry` WebView configured from `app.config().window`, registering the `forge` custom protocol (`forge://app/`) to dispatch requests in-process to `app.router()`.

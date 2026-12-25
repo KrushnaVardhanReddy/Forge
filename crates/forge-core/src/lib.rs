@@ -1,0 +1,214 @@
+use axum::{body::Body, Router};
+use forge_config::ForgeConfig;
+use http_body_util::BodyExt;
+use tao::{
+    dpi::LogicalSize,
+    event::{Event, WindowEvent},
+    event_loop::{ControlFlow, EventLoop},
+    window::WindowBuilder,
+};
+use thiserror::Error;
+use tower::ServiceExt;
+use wry::WebViewBuilder;
+
+#[derive(Debug, Error)]
+pub enum CoreError {
+    #[error("invalid protocol URI: {0}")]
+    InvalidUri(String),
+    #[error("router dispatch failed: {0}")]
+    Dispatch(String),
+    #[error("webview error: {0}")]
+    WebView(String),
+}
+
+pub struct ForgeApp {
+    config: ForgeConfig,
+    router: Router,
+}
+
+impl ForgeApp {
+    pub fn new(config: ForgeConfig, router: Router) -> Self {
+        Self { config, router }
+    }
+
+    pub fn config(&self) -> &ForgeConfig {
+        &self.config
+    }
+
+    pub fn router(&self) -> &Router {
+        &self.router
+    }
+}
+
+pub async fn dispatch_protocol_request(
+    router: Router,
+    request: http::Request<Vec<u8>>,
+) -> Result<http::Response<Vec<u8>>, CoreError> {
+    let (parts, body) = request.into_parts();
+    let path_and_query = parts
+        .uri
+        .path_and_query()
+        .map(|pq| pq.as_str())
+        .filter(|s| !s.is_empty())
+        .unwrap_or("/");
+
+    let mut builder = http::Request::builder()
+        .method(parts.method)
+        .uri(path_and_query);
+
+    if let Some(headers) = builder.headers_mut() {
+        *headers = parts.headers;
+    }
+
+    let axum_req = builder
+        .body(Body::from(body))
+        .map_err(|e| CoreError::InvalidUri(e.to_string()))?;
+
+    let axum_res = router
+        .oneshot(axum_req)
+        .await
+        .map_err(|e| CoreError::Dispatch(e.to_string()))?;
+
+    let (res_parts, res_body) = axum_res.into_parts();
+    let bytes = res_body
+        .collect()
+        .await
+        .map_err(|e| CoreError::Dispatch(e.to_string()))?
+        .to_bytes()
+        .to_vec();
+
+    let mut res_builder = http::Response::builder().status(res_parts.status);
+    if let Some(headers) = res_builder.headers_mut() {
+        *headers = res_parts.headers;
+    }
+
+    res_builder
+        .body(bytes)
+        .map_err(|e| CoreError::Dispatch(e.to_string()))
+}
+
+pub fn run_desktop(app: ForgeApp) -> Result<(), CoreError> {
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| CoreError::WebView(e.to_string()))?;
+
+    let event_loop = EventLoop::new();
+    let window = WindowBuilder::new()
+        .with_title(&app.config.window.title)
+        .with_inner_size(LogicalSize::new(
+            app.config.window.width as f64,
+            app.config.window.height as f64,
+        ))
+        .build(&event_loop)
+        .map_err(|e| CoreError::WebView(e.to_string()))?;
+
+    let router = app.router;
+    let handle = runtime.handle().clone();
+
+    let _webview = WebViewBuilder::new()
+        .with_custom_protocol("forge".into(), move |_webview_id, request| {
+            let router = router.clone();
+            match handle.block_on(dispatch_protocol_request(router, request)) {
+                Ok(res) => res.map(Into::into),
+                Err(err) => http::Response::builder()
+                    .status(500)
+                    .body(err.to_string().into_bytes().into())
+                    .unwrap_or_default(),
+            }
+        })
+        .with_url("forge://app/")
+        .build(&window)
+        .map_err(|e| CoreError::WebView(e.to_string()))?;
+
+    event_loop.run(move |event, _, control_flow| {
+        *control_flow = ControlFlow::Wait;
+        if let Event::WindowEvent {
+            event: WindowEvent::CloseRequested,
+            ..
+        } = event
+        {
+            *control_flow = ControlFlow::Exit;
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::{
+        body::Bytes,
+        extract::Query,
+        http::{HeaderMap, StatusCode},
+        routing::{get, post},
+        Router,
+    };
+    use std::collections::HashMap;
+
+    fn test_router() -> Router {
+        Router::new()
+            .route("/", get(|| async { "index" }))
+            .route("/index.html", get(|| async { "index-html" }))
+            .route(
+                "/api/ping",
+                post(
+                    |headers: HeaderMap, Query(q): Query<HashMap<String, String>>, body: Bytes| async move {
+                        let hx = headers
+                            .get("hx-request")
+                            .and_then(|v| v.to_str().ok())
+                            .unwrap_or("false");
+                        let tag = q.get("tag").map(String::as_str).unwrap_or("");
+                        let body_str = String::from_utf8_lossy(&body);
+                        format!("pong:{hx}:{tag}:{body_str}")
+                    },
+                ),
+            )
+    }
+
+    #[tokio::test]
+    async fn routes_root_and_index_html() {
+        let req = http::Request::builder()
+            .method("GET")
+            .uri("forge://app/")
+            .body(Vec::new())
+            .unwrap();
+        let res = dispatch_protocol_request(test_router(), req).await.unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        assert_eq!(res.body(), b"index");
+
+        let req_html = http::Request::builder()
+            .method("GET")
+            .uri("forge://app/index.html")
+            .body(Vec::new())
+            .unwrap();
+        let res_html = dispatch_protocol_request(test_router(), req_html)
+            .await
+            .unwrap();
+        assert_eq!(res_html.status(), StatusCode::OK);
+        assert_eq!(res_html.body(), b"index-html");
+    }
+
+    #[tokio::test]
+    async fn preserves_method_headers_query_and_body() {
+        let req = http::Request::builder()
+            .method("POST")
+            .uri("forge://app/api/ping?tag=v1")
+            .header("HX-Request", "true")
+            .body(b"hello".to_vec())
+            .unwrap();
+        let res = dispatch_protocol_request(test_router(), req).await.unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        assert_eq!(res.body(), b"pong:true:v1:hello");
+    }
+
+    #[tokio::test]
+    async fn returns_404_for_unknown_route() {
+        let req = http::Request::builder()
+            .method("GET")
+            .uri("forge://app/does-not-exist")
+            .body(Vec::new())
+            .unwrap();
+        let res = dispatch_protocol_request(test_router(), req).await.unwrap();
+        assert_eq!(res.status(), StatusCode::NOT_FOUND);
+    }
+}

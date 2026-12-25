@@ -1,0 +1,18 @@
+[package]
+name = "forge-core"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+forge-config = { path = "../forge-config" }
+axum = "0.8"
+http = "1"
+http-body-util = "0.1"
+tao = "0.30"
+thiserror = "2"
+tokio = { version = "1", features = ["rt", "rt-multi-thread"] }
+tower = { version = "0.5", features = ["util"] }
+wry = "0.47"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["rt", "macros"] }
