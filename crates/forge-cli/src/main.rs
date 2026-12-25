@@ -36,6 +36,22 @@ enum Commands {
     },
     /// Run the app as a web server (axum)
     Serve,
+    /// Check environment, toolchain, and forge.config.toml health
+    Doctor,
+    /// Run project tests (cargo test -j 4)
+    Test,
+    /// Build frontend assets into dist/<target>/
+    Build {
+        /// Target name for output directory
+        #[arg(long, default_value = "default")]
+        target: String,
+    },
+    /// Package frontend assets into dist/<target>/
+    Package {
+        /// Target name for output directory
+        #[arg(long, default_value = "default")]
+        target: String,
+    },
 }
 
 fn create_project(base_dir: &Path, name: &str) -> Result<PathBuf, String> {
@@ -235,7 +251,150 @@ fn main() {
                 std::process::exit(1);
             }
         }
+        Commands::Doctor => {
+            let has_display = std::env::var_os("DISPLAY").is_some()
+                || std::env::var_os("WAYLAND_DISPLAY").is_some();
+            let (lines, has_errors) = run_doctor(&cwd, has_display);
+            for line in lines {
+                println!("{line}");
+            }
+            if has_errors {
+                std::process::exit(1);
+            }
+        }
+        Commands::Test => {
+            if let Err(err) = run_test(&cwd) {
+                eprintln!("Test error: {err}");
+                std::process::exit(1);
+            }
+        }
+        Commands::Build { target } | Commands::Package { target } => {
+            match package_project(&cwd, &target) {
+                Ok(out_dir) => println!("Packaged Forge app to {}", out_dir.display()),
+                Err(err) => {
+                    eprintln!("Package error: {err}");
+                    std::process::exit(1);
+                }
+            }
+        }
     }
+}
+
+fn check_tool_version(bin: &str) -> Result<String, String> {
+    let output = std::process::Command::new(bin)
+        .arg("--version")
+        .output()
+        .map_err(|e| format!("{bin} not found: {e}"))?;
+    if output.status.success() {
+        let ver = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        Ok(ver)
+    } else {
+        Err(format!("{bin} exited with status {}", output.status))
+    }
+}
+
+fn run_doctor(project_dir: &Path, has_display: bool) -> (Vec<String>, bool) {
+    let mut lines = Vec::new();
+    let mut has_errors = false;
+
+    match ForgeConfig::from_file(project_dir.join("forge.config.toml")) {
+        Ok(cfg) => lines.push(format!(
+            "[OK] forge.config.toml is valid ({} v{})",
+            cfg.app.name, cfg.app.version
+        )),
+        Err(err) => {
+            has_errors = true;
+            lines.push(format!("[ERR] forge.config.toml: {err}"));
+        }
+    }
+
+    for tool in ["rustc", "cargo"] {
+        match check_tool_version(tool) {
+            Ok(ver) => lines.push(format!("[OK] {tool}: {ver}")),
+            Err(err) => {
+                has_errors = true;
+                lines.push(format!("[ERR] {err}"));
+            }
+        }
+    }
+
+    if cfg!(target_os = "linux") {
+        if has_display {
+            lines.push("[OK] Display server detected (DISPLAY/WAYLAND_DISPLAY)".to_string());
+        } else {
+            lines.push(
+                "[WARN] No DISPLAY or WAYLAND_DISPLAY set; desktop mode requires a display server"
+                    .to_string(),
+            );
+        }
+    } else {
+        lines.push("[OK] Host platform display check passed".to_string());
+    }
+
+    (lines, has_errors)
+}
+
+fn run_test(project_dir: &Path) -> Result<(), String> {
+    let status = std::process::Command::new("cargo")
+        .args(["test", "-j", "4"])
+        .current_dir(project_dir)
+        .status()
+        .map_err(|e| format!("Failed to invoke cargo test: {e}"))?;
+
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!("cargo test exited with status {status}"))
+    }
+}
+
+fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<(), String> {
+    std::fs::create_dir_all(dst)
+        .map_err(|e| format!("Failed to create directory '{}': {e}", dst.display()))?;
+    let entries = std::fs::read_dir(src)
+        .map_err(|e| format!("Failed to read directory '{}': {e}", src.display()))?;
+
+    for entry in entries {
+        let entry = entry.map_err(|e| format!("Failed to read dir entry: {e}"))?;
+        let src_path = entry.path();
+        let dst_path = dst.join(entry.file_name());
+        if src_path.is_dir() {
+            copy_dir_recursive(&src_path, &dst_path)?;
+        } else {
+            std::fs::copy(&src_path, &dst_path).map_err(|e| {
+                format!(
+                    "Failed to copy '{}' to '{}': {e}",
+                    src_path.display(),
+                    dst_path.display()
+                )
+            })?;
+        }
+    }
+    Ok(())
+}
+
+fn package_project(project_dir: &Path, target: &str) -> Result<PathBuf, String> {
+    let trimmed = target.trim();
+    if trimmed.is_empty() {
+        return Err("Target name cannot be empty".to_string());
+    }
+
+    ForgeConfig::from_file(project_dir.join("forge.config.toml"))
+        .map_err(|e| format!("Invalid forge.config.toml: {e}"))?;
+
+    let frontend_src = project_dir.join("src/frontend");
+    if !frontend_src.is_dir() {
+        return Err(format!(
+            "Frontend directory '{}' does not exist",
+            frontend_src.display()
+        ));
+    }
+
+    let dist_dir = project_dir.join("dist").join(trimmed);
+    let frontend_dst = dist_dir.join("frontend");
+    copy_dir_recursive(&frontend_src, &frontend_dst)?;
+
+    Ok(dist_dir)
 }
 
 #[cfg(test)]
@@ -365,5 +524,44 @@ mod tests {
                 inspect: true
             }
         ));
+    }
+
+    #[test]
+    fn doctor_checks_config_and_display_env() {
+        let base = temp_test_dir("doctor");
+        let project_dir = create_project(&base, "doc-app").expect("create_project");
+
+        let (lines_ok, has_errors_ok) = run_doctor(&project_dir, true);
+        assert!(!has_errors_ok, "expected no errors: {lines_ok:?}");
+        assert!(lines_ok.iter().any(|l| l.starts_with("[OK] forge.config.toml")));
+        assert!(lines_ok.iter().any(|l| l.starts_with("[OK] rustc:")));
+        assert!(lines_ok.iter().any(|l| l.starts_with("[OK] cargo:")));
+
+        let (lines_warn, has_errors_warn) = run_doctor(&project_dir, false);
+        assert!(!has_errors_warn);
+        if cfg!(target_os = "linux") {
+            assert!(lines_warn.iter().any(|l| l.starts_with("[WARN]")));
+        }
+
+        let missing_dir = base.join("no-config");
+        std::fs::create_dir_all(&missing_dir).unwrap();
+        let (lines_err, has_errors_missing) = run_doctor(&missing_dir, true);
+        assert!(has_errors_missing);
+        assert!(lines_err.iter().any(|l| l.starts_with("[ERR] forge.config.toml:")));
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn package_copies_frontend_assets_to_dist() {
+        let base = temp_test_dir("package");
+        let project_dir = create_project(&base, "pkg-app").expect("create_project");
+
+        let out_dir = package_project(&project_dir, "linux-x64").expect("package_project");
+        assert_eq!(out_dir, project_dir.join("dist/linux-x64"));
+        assert!(out_dir.join("frontend/index.html").is_file());
+        assert!(out_dir.join("frontend/style.css").is_file());
+
+        let _ = std::fs::remove_dir_all(&base);
     }
 }
