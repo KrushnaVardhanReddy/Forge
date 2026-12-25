@@ -13,8 +13,8 @@
 - [x] Unit & integration tests
 
 ## Task 3: Hot Reload (`/__forge/dev.js` & `/__forge/events`)
-- [ ] Implement SSE reload broadcaster and dev-mode script injection in `forge-web`
-- [ ] Tests for SSE endpoint and script injection
+- [x] Implement SSE reload broadcaster and dev-mode script injection in `forge-web`
+- [x] Tests for SSE endpoint and script injection
 
 ## Task 4: Phase 2 E2E
 - [ ] End-to-end test of `forge-web` + `forge-db` serving HTML & HTMX partials

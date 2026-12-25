@@ -970,6 +970,9 @@ dependencies = [
  "serde",
  "tempfile",
  "thiserror 2.0.24",
+ "tokio",
+ "tokio-stream",
+ "tower 0.5.3",
 ]
 
 [[package]]
@@ -3753,6 +3756,7 @@ dependencies = [
  "futures-core",
  "pin-project-lite",
  "tokio",
+ "tokio-util",
 ]
 
 [[package]]

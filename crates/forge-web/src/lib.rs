@@ -1,9 +1,17 @@
+use std::convert::Infallible;
 use std::path::Path;
 
+use axum::extract::State;
+use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{Html, IntoResponse, Response};
-use http::{HeaderMap, StatusCode};
+use axum::routing::get;
+use axum::Router;
+use http::{header, HeaderMap, StatusCode};
 use minijinja::{path_loader, Environment};
 use serde::Serialize;
+use tokio::sync::broadcast;
+use tokio_stream::wrappers::BroadcastStream;
+use tokio_stream::StreamExt;
 
 /// Errors returned by `forge-web` template rendering and response helpers.
 #[derive(Debug, thiserror::Error)]
@@ -72,6 +80,67 @@ pub fn render_page_or_fragment<S: Serialize>(
         page_template
     };
     render_html(engine, template, ctx)
+}
+
+const DEV_JS: &str = r#"(() => {
+  const es = new EventSource('/__forge/events');
+  es.addEventListener('reload', () => location.reload());
+})();
+"#;
+
+/// Broadcast hub for dev-mode hot-reload events over SSE.
+#[derive(Clone)]
+pub struct DevReloadHub {
+    tx: broadcast::Sender<()>,
+}
+
+impl DevReloadHub {
+    /// Creates a new `DevReloadHub` with a bounded broadcast channel.
+    pub fn new() -> Self {
+        let (tx, _) = broadcast::channel(32);
+        Self { tx }
+    }
+
+    /// Subscribes to reload notifications.
+    pub fn subscribe(&self) -> broadcast::Receiver<()> {
+        self.tx.subscribe()
+    }
+
+    /// Broadcasts a reload event to all active subscribers.
+    pub fn notify_reload(&self) {
+        let _ = self.tx.send(());
+    }
+}
+
+impl Default for DevReloadHub {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+async fn dev_js_handler() -> impl IntoResponse {
+    (
+        [(header::CONTENT_TYPE, "application/javascript; charset=utf-8")],
+        DEV_JS,
+    )
+}
+
+async fn dev_events_handler(
+    State(hub): State<DevReloadHub>,
+) -> Sse<impl tokio_stream::Stream<Item = Result<Event, Infallible>>> {
+    let stream = BroadcastStream::new(hub.subscribe()).filter_map(|res| match res {
+        Ok(()) => Some(Ok(Event::default().event("reload").data("reload"))),
+        Err(_) => None,
+    });
+    Sse::new(stream).keep_alive(KeepAlive::default())
+}
+
+/// Returns an `axum::Router` serving `/__forge/dev.js` and `/__forge/events` (SSE).
+pub fn dev_routes(hub: DevReloadHub) -> Router {
+    Router::new()
+        .route("/__forge/dev.js", get(dev_js_handler))
+        .route("/__forge/events", get(dev_events_handler))
+        .with_state(hub)
 }
 
 #[cfg(test)]
@@ -163,5 +232,54 @@ mod tests {
         )
         .expect("render partial");
         assert_eq!(partial.0, "<section>hello</section>");
+    }
+
+    #[tokio::test]
+    async fn dev_routes_serves_dev_js_with_event_source_and_reload() {
+        use axum::body::Body;
+        use http::Request;
+        use tower::ServiceExt;
+
+        let hub = DevReloadHub::new();
+        let app = dev_routes(hub);
+
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .uri("/__forge/dev.js")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+
+        assert_eq!(response.status(), StatusCode::OK);
+        let content_type = response
+            .headers()
+            .get(http::header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("");
+        assert!(
+            content_type.contains("application/javascript"),
+            "unexpected content-type: {content_type}"
+        );
+
+        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .expect("body bytes");
+        let body = String::from_utf8(bytes.to_vec()).expect("utf8");
+        assert!(body.contains("EventSource('/__forge/events')"));
+        assert!(body.contains("location.reload()"));
+    }
+
+    #[tokio::test]
+    async fn dev_reload_hub_notifies_subscribers() {
+        let hub = DevReloadHub::new();
+        let mut rx = hub.subscribe();
+
+        hub.notify_reload();
+
+        let msg = rx.recv().await.expect("receive reload");
+        assert_eq!(msg, ());
     }
 }
