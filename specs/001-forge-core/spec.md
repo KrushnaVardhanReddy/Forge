@@ -116,3 +116,26 @@ filesystem = []
   - Returns `http::Response<Vec<u8>>` (including `404 Not Found` for unknown routes).
 - **`run_desktop(app: ForgeApp) -> Result<(), CoreError>`**:
   - Launches a `tao` event loop and `wry` WebView configured from `app.config().window`, registering the `forge` custom protocol (`forge://app/`) to dispatch requests in-process to `app.router()`.
+
+---
+
+## 7. CLI (`forge-cli`)
+
+Binary name: `forge` (in `crates/forge-cli`).
+
+### Commands
+- **`forge create <name>`**:
+  - Scaffolds a new Forge project in `./<name>/`.
+  - Fails cleanly with an error if the target directory `./<name>` already exists.
+  - Creates:
+    - `forge.config.toml` (with `[app] name = "<name>"`, `version = "0.1.0"`, `[window]`, `[web]`, `[database]`, `[permissions]`)
+    - `src/frontend/index.html` (starter HTML + HTMX page)
+    - `src/frontend/style.css` (starter stylesheet)
+- **`forge dev`**:
+  - Loads `forge.config.toml` from the current working directory.
+  - Builds the static asset `axum::Router` serving `src/frontend/` (`/` -> `index.html`, `/<path>` -> matching file in `src/frontend/`, `404 Not Found` for missing files).
+  - Launches the desktop runtime via `forge_core::run_desktop(ForgeApp::new(config, router))`.
+- **`forge serve`**:
+  - Loads `forge.config.toml` from the current working directory.
+  - Builds the same static asset `axum::Router` serving `src/frontend/`.
+  - Starts the web server via `ForgeApp::new(config, router).run_web().await`.

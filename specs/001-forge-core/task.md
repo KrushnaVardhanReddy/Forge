@@ -15,4 +15,10 @@
   - [x] Verify `cargo test -j 4` and `cargo clippy -j 4 -- -D warnings`
   - [ ] Local AI Review & commit
 - [ ] **Task 4: `forge-cli` (`forge create`, `forge dev`, `forge serve`)**
+  - [x] Update `specs/001-forge-core/spec.md` for `forge-cli` commands and scaffolded files
+  - [x] Add `crates/forge-cli` to workspace `Cargo.toml`
+  - [x] Write unit tests in `crates/forge-cli/src/main.rs` (Red)
+  - [x] Implement `create`, `dev`, `serve`, and static asset router (Green)
+  - [x] Verify `cargo test -j 4` and `cargo clippy -j 4 -- -D warnings`
+  - [ ] Local AI Review & commit
 - [ ] **Task 5: Phase 1 E2E verification (Desktop & Web targets)**
