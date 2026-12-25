@@ -8,9 +8,9 @@
 - [x] Verify `cargo test -j 4` and `cargo clippy -j 4 -- -D warnings`
 
 ## Task 2: `crates/forge-web` (Templates & HTMX)
-- [ ] Add `crates/forge-web` to workspace `Cargo.toml`
-- [ ] Implement `minijinja` template engine with auto-escaping and `HX-Request` partial rendering
-- [ ] Unit & integration tests
+- [x] Add `crates/forge-web` to workspace `Cargo.toml`
+- [x] Implement `minijinja` template engine with auto-escaping and `HX-Request` partial rendering
+- [x] Unit & integration tests
 
 ## Task 3: Hot Reload (`/__forge/dev.js` & `/__forge/events`)
 - [ ] Implement SSE reload broadcaster and dev-mode script injection in `forge-web`
