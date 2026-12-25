@@ -5,6 +5,11 @@ edition = "2021"
 
 [workspace]
 
+[profile.release]
+strip = true
+lto = true
+opt-level = "z"
+
 [dependencies]
 forge-config = { path = "../../crates/forge-config" }
 forge-core = { path = "../../crates/forge-core" }
