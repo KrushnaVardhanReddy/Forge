@@ -26,12 +26,15 @@ Every feature, crate, or bug fix follows this loop before committing:
 - **Capability-Based Native Bridge**: All native OS APIs (dialogs, filesystem, notifications, windowing) must go through `Forge Bridge` with explicit permissions and graceful Web fallbacks.
 - **Local-First Data**: Default to **libSQL / Turso** for local-first storage with optional embedded replicas and remote sync.
 - **MCP-Native**: Expose runtime lifecycle, UI/WebView inspection, logs, and database inspection through `Forge MCP`, complementing—not duplicating—an agent's built-in filesystem/shell tools.
+- **Cargo Parallelism**: Always pass `-j 4` (or `-j 6` max) to `cargo` commands (`cargo build -j 4`, `cargo test -j 4`, `cargo clippy -j 4`) to avoid saturating the machine.
 
 ---
 
 ## 3. Project Structure
 
 - `README.md` — Vision, philosophy, architecture, and roadmap
+- `ROADMAP.md` — Release milestones (`Internal MVP`, `v0.1.0`, `v0.2.0`+)
+- `docs/CONTRACT.md` — Canonical crate, transport, template, config, Bridge, and MCP contracts (read before implementing any phase)
 - `phases/` — Phased implementation plans (`phase-1-core.md` through `phase-7-studio.md`)
 - `specs/NNN-<slug>/` — Feature and crate specifications (`spec.md` + `task.md`)
 - `AGENTS.md` — Spec-TDD-LocalAIReview workflow and architecture rules

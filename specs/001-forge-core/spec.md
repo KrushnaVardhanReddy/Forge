@@ -1,0 +1,95 @@
+# Specification: 001-forge-core (`forge-config` & Phase 1 Core)
+
+## 1. Overview
+
+Phase 1 establishes the Forge workspace and core runtime:
+- `forge-config`: Parsing, defaults, and validation for `forge.config.toml`.
+- `forge-core`: Cross-platform Desktop WebView runtime (`tao` + `wry`) with `forge://app/` custom protocol.
+- `forge-web`: `axum` HTTP server / router for Web (`forge serve`) and in-process Desktop routing.
+- `forge-cli`: `forge create`, `forge dev`, and `forge serve` commands.
+
+This spec details the `forge-config` crate (Task 1) and outlines the Phase 1 core contract.
+
+---
+
+## 2. `forge.config.toml` Schema
+
+```toml
+[app]
+name = "my-forge-app"
+version = "0.1.0"
+
+[window]
+title = "My Forge App"
+width = 1024
+height = 768
+
+[web]
+host = "127.0.0.1"
+port = 3000
+
+[database]
+path = "data/app.db"
+# Optional Turso remote sync:
+# sync_url = "libsql://..."
+
+[permissions]
+dialogs = false
+notifications = false
+filesystem = []
+```
+
+---
+
+## 3. Data Types & Defaults
+
+- **`ForgeConfig`**:
+  - `app: AppConfig` (required `[app]` table)
+  - `window: WindowConfig` (optional `[window]` table, defaults applied)
+  - `web: WebConfig` (optional `[web]` table, defaults applied)
+  - `database: DatabaseConfig` (optional `[database]` table, defaults applied)
+  - `permissions: PermissionsConfig` (optional `[permissions]` table, defaults applied)
+
+- **`AppConfig`**:
+  - `name: String` (required, non-empty after trimming)
+  - `version: String` (required, non-empty after trimming)
+
+- **`WindowConfig`**:
+  - `title: String` (default: `"Forge App"`)
+  - `width: u32` (default: `1024`, must be `> 0`)
+  - `height: u32` (default: `768`, must be `> 0`)
+
+- **`WebConfig`**:
+  - `host: String` (default: `"127.0.0.1"`, non-empty)
+  - `port: u16` (default: `3000`, must be `> 0`)
+
+- **`DatabaseConfig`**:
+  - `path: String` (default: `"data/app.db"`, non-empty)
+  - `sync_url: Option<String>` (default: `None`)
+
+- **`PermissionsConfig`**:
+  - `dialogs: bool` (default: `false`)
+  - `notifications: bool` (default: `false`)
+  - `filesystem: Vec<String>` (default: `[]`)
+
+---
+
+## 4. Public API (`forge-config`)
+
+- `ForgeConfig::from_str(toml_str: &str) -> Result<ForgeConfig, ConfigError>`
+- `ForgeConfig::from_file(path: impl AsRef<Path>) -> Result<ForgeConfig, ConfigError>`
+- `ForgeConfig::validate(&self) -> Result<(), ConfigError>`
+
+---
+
+## 5. Validation Rules & Error Cases (`ConfigError`)
+
+- `ConfigError::Io(std::io::Error)` — Failed to read config file.
+- `ConfigError::Parse(toml::de::Error)` — Invalid TOML syntax or missing required `[app]` fields (`name`, `version`).
+- `ConfigError::Validation(String)` — Semantic validation failure:
+  - `app.name` is empty or whitespace-only.
+  - `app.version` is empty or whitespace-only.
+  - `window.width == 0` or `window.height == 0`.
+  - `web.host` is empty or whitespace-only.
+  - `web.port == 0`.
+  - `database.path` is empty or whitespace-only.
