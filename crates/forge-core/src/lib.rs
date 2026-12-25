@@ -19,6 +19,8 @@ pub enum CoreError {
     Dispatch(String),
     #[error("webview error: {0}")]
     WebView(String),
+    #[error("io error: {0}")]
+    Io(#[from] std::io::Error),
 }
 
 pub struct ForgeApp {
@@ -37,6 +39,27 @@ impl ForgeApp {
 
     pub fn router(&self) -> &Router {
         &self.router
+    }
+
+    /// Binds a TCP listener to the given address for the web target.
+    pub async fn bind_web_listener(addr: &str) -> Result<tokio::net::TcpListener, CoreError> {
+        Ok(tokio::net::TcpListener::bind(addr).await?)
+    }
+
+    /// Serves the given `axum::Router` on a bound TCP listener.
+    pub async fn serve_listener(
+        listener: tokio::net::TcpListener,
+        router: Router,
+    ) -> Result<(), CoreError> {
+        axum::serve(listener, router).await?;
+        Ok(())
+    }
+
+    /// Runs the Forge application as a web server using `config.web.host` and `config.web.port`.
+    pub async fn run_web(self) -> Result<(), CoreError> {
+        let addr = format!("{}:{}", self.config.web.host, self.config.web.port);
+        let listener = Self::bind_web_listener(&addr).await?;
+        Self::serve_listener(listener, self.router).await
     }
 }
 
@@ -210,5 +233,33 @@ mod tests {
             .unwrap();
         let res = dispatch_protocol_request(test_router(), req).await.unwrap();
         assert_eq!(res.status(), StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn serves_web_requests_over_tcp() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let listener = ForgeApp::bind_web_listener("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+
+        let server = tokio::spawn(async move {
+            ForgeApp::serve_listener(listener, test_router())
+                .await
+                .unwrap();
+        });
+
+        let mut stream = tokio::net::TcpStream::connect(addr).await.unwrap();
+        stream
+            .write_all(b"GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+            .await
+            .unwrap();
+
+        let mut response = String::new();
+        stream.read_to_string(&mut response).await.unwrap();
+
+        assert!(response.starts_with("HTTP/1.1 200 OK"));
+        assert!(response.ends_with("index"));
+
+        server.abort();
     }
 }

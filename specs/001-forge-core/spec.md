@@ -102,6 +102,14 @@ filesystem = []
   - `ForgeApp::new(config: ForgeConfig, router: axum::Router) -> Self`
   - `config(&self) -> &ForgeConfig`
   - `router(&self) -> &axum::Router`
+  - `pub async fn run_web(self) -> Result<(), CoreError>`: Binds a `tokio::net::TcpListener` to `format!("{}:{}", self.config.web.host, self.config.web.port)` and serves `self.router` via `axum::serve`.
+  - `pub async fn bind_web_listener(addr: &str) -> Result<tokio::net::TcpListener, CoreError>`: Binds a TCP listener to the given address.
+  - `pub async fn serve_listener(listener: tokio::net::TcpListener, router: axum::Router) -> Result<(), CoreError>`: Serves the `axum::Router` on the bound listener via `axum::serve`.
+- **`CoreError`**:
+  - `CoreError::InvalidUri(String)`
+  - `CoreError::Dispatch(String)`
+  - `CoreError::WebView(String)`
+  - `CoreError::Io(#[from] std::io::Error)`
 - **`dispatch_protocol_request`**:
   - `pub async fn dispatch_protocol_request(router: axum::Router, request: http::Request<Vec<u8>>) -> Result<http::Response<Vec<u8>>, CoreError>`
   - Maps `forge://app/...` URIs to relative paths (`/...`), preserving HTTP method, headers (e.g. `HX-Request`), query string, and body, and dispatches in-process via `tower::ServiceExt::oneshot`.
