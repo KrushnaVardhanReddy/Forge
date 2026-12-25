@@ -143,6 +143,8 @@ fn build_router(state: AppState) -> Router {
         .route("/favicon.ico", get(|| async { StatusCode::NO_CONTENT }))
         .merge(api_routes)
         .route("/__forge/mcp/logs", get(mcp_logs))
+        .route("/__forge/mcp/console", get(mcp_console_get).post(mcp_console_post))
+        .route("/__forge/dev.js", get(serve_dev_js))
         .with_state(state)
 }
 
@@ -155,7 +157,12 @@ async fn log_api_errors(
     let uri = req.uri().path().to_string();
     let res = next.run(req).await;
     let status = res.status();
-    if status.is_client_error() || status.is_server_error() {
+    if cfg!(debug_assertions) {
+        state
+            .mcp
+            .push_log(format!("[action] {method} {uri} -> {status}"))
+            .await;
+    } else if status.is_client_error() || status.is_server_error() {
         state
             .mcp
             .push_log(format!("API error: {method} {uri} -> {status}"))
@@ -505,6 +512,68 @@ async fn mcp_logs(State(state): State<AppState>) -> (StatusCode, Json<Value>) {
     }
 }
 
+async fn mcp_console_post(
+    State(state): State<AppState>,
+    Json(payload): Json<Value>,
+) -> StatusCode {
+    state.mcp.push_console_event(payload).await;
+    StatusCode::NO_CONTENT
+}
+
+async fn mcp_console_get(State(state): State<AppState>) -> (StatusCode, Json<Value>) {
+    match state.mcp.call_tool("forge.ui.console", json!({})).await {
+        Ok(val) => (StatusCode::OK, Json(val)),
+        Err(err) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": err.to_string() })),
+        ),
+    }
+}
+
+async fn serve_dev_js() -> Response {
+    let body = if cfg!(debug_assertions) {
+        r#"(function () {
+  if (window.__forgeDevHooked) return;
+  window.__forgeDevHooked = true;
+  function send(level, message, source) {
+    try {
+      fetch("/__forge/mcp/console", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ level: level, message: String(message), source: source || "browser" })
+      }).catch(function () {});
+    } catch (_) {}
+  }
+  var origError = console.error;
+  console.error = function () {
+    var msg = Array.prototype.slice.call(arguments).map(function (a) {
+      return typeof a === "string" ? a : JSON.stringify(a);
+    }).join(" ");
+    send("error", msg, "console.error");
+    return origError.apply(console, arguments);
+  };
+  window.addEventListener("error", function (e) {
+    send("error", e.message || "Uncaught error", e.filename || "window.onerror");
+  });
+  document.addEventListener("htmx:targetError", function (e) {
+    send("error", "htmx:targetError: " + (e.detail && e.detail.target ? e.detail.target : "unknown"), "htmx:targetError");
+  });
+  document.addEventListener("htmx:responseError", function (e) {
+    var status = e.detail && e.detail.xhr ? e.detail.xhr.status : "unknown";
+    send("error", "htmx:responseError: status " + status, "htmx:responseError");
+  });
+})();
+"#
+    } else {
+        ""
+    };
+    (
+        [(header::CONTENT_TYPE, "application/javascript; charset=utf-8")],
+        body,
+    )
+        .into_response()
+}
+
 fn main() {
     let web_mode = std::env::args().any(|arg| arg == "--web");
     let config = load_config();
@@ -556,6 +625,47 @@ mod tests {
         .await
         .expect("response");
         assert_eq!(buffers_res.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn mcp_console_post_and_get_roundtrip() {
+        let state = AppState::new(None);
+        let app = build_router(state);
+
+        let payload = serde_json::to_vec(&json!({
+            "level": "error",
+            "message": "test console error",
+            "source": "console.error"
+        }))
+        .expect("serialize");
+
+        let post_res = forge_core::dispatch_protocol_request(
+            app.clone(),
+            Request::builder()
+                .method("POST")
+                .uri("/__forge/mcp/console")
+                .header("content-type", "application/json")
+                .body(payload)
+                .expect("request"),
+        )
+        .await
+        .expect("response");
+        assert_eq!(post_res.status(), StatusCode::NO_CONTENT);
+
+        let get_res = forge_core::dispatch_protocol_request(
+            app,
+            Request::builder()
+                .uri("/__forge/mcp/console")
+                .body(Vec::new())
+                .expect("request"),
+        )
+        .await
+        .expect("response");
+        assert_eq!(get_res.status(), StatusCode::OK);
+        let body: Value = serde_json::from_slice(get_res.body()).expect("json");
+        let events = body["events"].as_array().expect("events array");
+        assert!(!events.is_empty());
+        assert_eq!(events[0]["message"], "test console error");
     }
 
     #[tokio::test]
