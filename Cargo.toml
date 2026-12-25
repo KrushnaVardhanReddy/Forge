@@ -9,4 +9,5 @@ members = [
     "crates/forge-mcp",
     "crates/forge-adapter",
     "crates/forge-cli",
+    "crates/forge-studio",
 ]

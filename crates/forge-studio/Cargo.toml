@@ -1,0 +1,16 @@
+[package]
+name = "forge-studio"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+axum = "0.8"
+forge-config = { path = "../forge-config" }
+forge-core = { path = "../forge-core" }
+forge-mcp = { path = "../forge-mcp" }
+http = "1"
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync"] }
+
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }

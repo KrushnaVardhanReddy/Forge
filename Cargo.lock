@@ -992,6 +992,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "forge-studio"
+version = "0.1.0"
+dependencies = [
+ "axum 0.8.9",
+ "forge-config",
+ "forge-core",
+ "forge-mcp",
+ "http 1.6.0",
+ "serde_json",
+ "tokio",
+ "tower 0.5.3",
+]
+
+[[package]]
 name = "forge-web"
 version = "0.1.0"
 dependencies = [
