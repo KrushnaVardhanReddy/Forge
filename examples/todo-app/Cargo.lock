@@ -843,6 +843,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "forge-mcp"
+version = "0.1.0"
+dependencies = [
+ "forge-db",
+ "libsql",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.24",
+ "tokio",
+]
+
+[[package]]
 name = "forge-web"
 version = "0.1.0"
 dependencies = [
@@ -3537,8 +3549,10 @@ dependencies = [
  "forge-config",
  "forge-core",
  "forge-db",
+ "forge-mcp",
  "forge-web",
  "serde",
+ "serde_json",
  "tokio",
 ]
 

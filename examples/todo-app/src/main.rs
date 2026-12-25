@@ -10,6 +10,8 @@ use axum::{
 use forge_config::ForgeConfig;
 use forge_core::ForgeApp;
 use forge_db::ForgeDb;
+#[cfg(feature = "mcp")]
+use forge_mcp::ForgeMcpServer;
 use forge_web::{render_html, TemplateEngine};
 use serde::{Deserialize, Serialize};
 
@@ -17,6 +19,8 @@ use serde::{Deserialize, Serialize};
 struct AppState {
     db: Arc<ForgeDb>,
     templates: TemplateEngine,
+    #[cfg(feature = "mcp")]
+    mcp: Arc<ForgeMcpServer>,
 }
 
 #[derive(Serialize)]
@@ -93,6 +97,28 @@ async fn create_task(
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
 }
 
+#[cfg(feature = "mcp")]
+async fn mcp_logs(
+    State(state): State<AppState>,
+) -> Result<axum::Json<serde_json::Value>, (StatusCode, String)> {
+    let logs = state
+        .mcp
+        .call_tool("forge.debug.logs", serde_json::json!({}))
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(axum::Json(logs))
+}
+
+#[cfg(feature = "mcp")]
+async fn not_found_fallback(
+    State(state): State<AppState>,
+    uri: axum::http::Uri,
+) -> (StatusCode, String) {
+    let msg = format!("404 Not Found: {uri}");
+    state.mcp.push_log(msg.clone()).await;
+    (StatusCode::NOT_FOUND, msg)
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let web_mode = std::env::args().any(|arg| arg == "--web");
     let config = ForgeConfig::from_file("forge.config.toml")?;
@@ -113,12 +139,25 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     })?;
 
     let templates = TemplateEngine::from_dir("src/frontend")?;
-    let state = AppState { db, templates };
+    #[cfg(feature = "mcp")]
+    let mcp = Arc::new(ForgeMcpServer::new(Some(Arc::clone(&db)), true));
+    let state = AppState {
+        db,
+        templates,
+        #[cfg(feature = "mcp")]
+        mcp,
+    };
 
     let router = Router::new()
         .route("/", get(index))
-        .route("/tasks", post(create_task))
-        .with_state(state);
+        .route("/tasks", post(create_task));
+
+    #[cfg(feature = "mcp")]
+    let router = router
+        .route("/__forge/mcp/logs", get(mcp_logs))
+        .fallback(not_found_fallback);
+
+    let router = router.with_state(state);
 
     let app = ForgeApp::new(config, router);
 

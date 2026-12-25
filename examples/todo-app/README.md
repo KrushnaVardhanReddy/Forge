@@ -9,6 +9,18 @@ A minimal **HTML + HTMX + Rust + libSQL** application built with Forge (**5.0 MB
 cargo run --release -j 4
 ```
 
+## Optional `forge-mcp` Feature
+
+`forge-mcp` is enabled by default via the `mcp` Cargo feature (`default = ["mcp"]` in `Cargo.toml`), which exposes `GET /__forge/mcp/logs` and logs `404` fallback requests.
+
+```bash
+# With forge-mcp (default)
+cargo run -j 4
+
+# Without forge-mcp
+cargo run -j 4 --no-default-features
+```
+
 ## How AI Agents Code, Find Bugs, and Fix Them in Forge
 
 1. **Code:** The AI generates standard HTML/HTMX (`src/frontend/index.html`) and Rust `axum` handlers (`src/main.rs`) backed by `libSQL` (`forge-db`) and `minijinja` (`forge-web`).
