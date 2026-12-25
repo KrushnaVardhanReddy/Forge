@@ -1,0 +1,13 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/forge-config",
+    "crates/forge-core",
+    "crates/forge-db",
+    "crates/forge-web",
+    "crates/forge-bridge",
+    "crates/forge-mcp",
+    "crates/forge-adapter",
+    "crates/forge-cli",
+    "crates/forge-studio",
+]

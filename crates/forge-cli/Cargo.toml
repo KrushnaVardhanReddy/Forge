@@ -1,0 +1,20 @@
+[package]
+name = "forge-cli"
+version = "0.1.0"
+edition = "2021"
+
+[[bin]]
+name = "forge"
+path = "src/main.rs"
+
+[dependencies]
+axum = "0.8"
+clap = { version = "4", features = ["derive"] }
+forge-config = { path = "../forge-config" }
+forge-core = { path = "../forge-core" }
+http = "1"
+tokio = { version = "1", features = ["full"] }
+
+[dev-dependencies]
+http-body-util = "0.1"
+tower = { version = "0.5", features = ["util"] }

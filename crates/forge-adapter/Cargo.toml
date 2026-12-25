@@ -1,0 +1,9 @@
+[package]
+name = "forge-adapter"
+version = "0.1.0"
+edition = "2021"
+description = "Managed-process backend adapters for Go, Python, and Rust in Forge"
+
+[dependencies]
+serde = { version = "1.0", features = ["derive"] }
+thiserror = "2.0"

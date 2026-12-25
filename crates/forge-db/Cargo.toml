@@ -1,0 +1,13 @@
+[package]
+name = "forge-db"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+forge-config = { path = "../forge-config" }
+libsql = "0.9"
+thiserror = "2"
+tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
+
+[dev-dependencies]
+tempfile = "3"
