@@ -1,0 +1,15 @@
+[app]
+name = "Forge Todo"
+version = "0.1.0"
+
+[window]
+title = "Forge Todo"
+width = 800
+height = 600
+
+[web]
+host = "127.0.0.1"
+port = 3000
+
+[database]
+path = "data/todo.db"
