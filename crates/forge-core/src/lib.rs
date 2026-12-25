@@ -154,7 +154,7 @@ pub fn run_desktop_with_options(
     let handle = runtime.handle().clone();
     let verbose = options.verbose;
 
-    let webview = WebViewBuilder::new()
+    let builder = WebViewBuilder::new()
         .with_devtools(options.devtools)
         .with_custom_protocol("forge".into(), move |_webview_id, request| {
             let router = router.clone();
@@ -166,8 +166,7 @@ pub fn run_desktop_with_options(
             match handle.block_on(dispatch_protocol_request(router, request)) {
                 Ok(res) => {
                     if verbose {
-                        eprintln!(
-                            "[forge-core] <- {method} {uri} {} ({} bytes)",
+                        eprintln!("[forge-core] <- {method} {uri} {} ({} bytes)",
                             res.status(),
                             res.body().len()
                         );
@@ -185,7 +184,20 @@ pub fn run_desktop_with_options(
                 }
             }
         })
-        .with_url("forge://app/")
+        .with_url("forge://app/");
+
+    #[cfg(target_os = "linux")]
+    let webview = {
+        use tao::platform::unix::WindowExtUnix;
+        use wry::WebViewBuilderExtUnix;
+        let vbox = window.default_vbox().unwrap();
+        builder
+            .build_gtk(vbox)
+            .map_err(|e| CoreError::WebView(e.to_string()))?
+    };
+
+    #[cfg(not(target_os = "linux"))]
+    let webview = builder
         .build(&window)
         .map_err(|e| CoreError::WebView(e.to_string()))?;
 
