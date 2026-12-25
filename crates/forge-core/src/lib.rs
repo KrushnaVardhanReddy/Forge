@@ -113,6 +113,7 @@ pub async fn dispatch_protocol_request(
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct DesktopOptions {
     pub devtools: bool,
+    pub inspect: bool,
     pub verbose: bool,
 }
 
@@ -143,7 +144,7 @@ pub fn run_desktop_with_options(
     let handle = runtime.handle().clone();
     let verbose = options.verbose;
 
-    let _webview = WebViewBuilder::new()
+    let webview = WebViewBuilder::new()
         .with_devtools(options.devtools)
         .with_custom_protocol("forge".into(), move |_webview_id, request| {
             let router = router.clone();
@@ -177,6 +178,10 @@ pub fn run_desktop_with_options(
         .with_url("forge://app/")
         .build(&window)
         .map_err(|e| CoreError::WebView(e.to_string()))?;
+
+    if options.inspect {
+        webview.open_devtools();
+    }
 
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Wait;
@@ -226,13 +231,16 @@ mod tests {
     fn desktop_options_defaults_and_fields() {
         let default_opts = DesktopOptions::default();
         assert!(!default_opts.devtools);
+        assert!(!default_opts.inspect);
         assert!(!default_opts.verbose);
 
         let custom_opts = DesktopOptions {
             devtools: true,
+            inspect: true,
             verbose: true,
         };
         assert!(custom_opts.devtools);
+        assert!(custom_opts.inspect);
         assert!(custom_opts.verbose);
     }
 

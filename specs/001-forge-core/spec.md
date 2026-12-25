@@ -115,12 +115,13 @@ filesystem = []
   - Maps `forge://app/...` URIs to relative paths (`/...`), preserving HTTP method, headers (e.g. `HX-Request`), query string, and body, and dispatches in-process via `tower::ServiceExt::oneshot`.
   - Returns `http::Response<Vec<u8>>` (including `404 Not Found` for unknown routes).
 - **`DesktopOptions`**:
-  - `pub struct DesktopOptions { pub devtools: bool, pub verbose: bool }` (derives `Debug, Clone, Copy, Default, PartialEq, Eq`).
+  - `pub struct DesktopOptions { pub devtools: bool, pub inspect: bool, pub verbose: bool }` (derives `Debug, Clone, Copy, Default, PartialEq, Eq`).
 - **`run_desktop(app: ForgeApp) -> Result<(), CoreError>`**:
   - Calls `run_desktop_with_options(app, DesktopOptions::default())`.
 - **`run_desktop_with_options(app: ForgeApp, options: DesktopOptions) -> Result<(), CoreError>`**:
   - Launches a `tao` event loop and `wry` WebView configured from `app.config().window`, registering the `forge` custom protocol (`forge://app/`) to dispatch requests in-process to `app.router()`.
   - Enables WebView devtools when `options.devtools` is `true` via `.with_devtools(options.devtools)`.
+  - Opens the WebView devtools inspector on startup when `options.inspect` is `true` via `webview.open_devtools()`.
   - Logs `[forge-core]` protocol requests, responses, and errors to stderr when `options.verbose` is `true`.
 
 ---
@@ -137,10 +138,10 @@ Binary name: `forge` (in `crates/forge-cli`).
     - `forge.config.toml` (with `[app] name = "<name>"`, `version = "0.1.0"`, `[window]`, `[web]`, `[database]`, `[permissions]`)
     - `src/frontend/index.html` (starter HTML + HTMX page)
     - `src/frontend/style.css` (starter stylesheet)
-- **`forge dev [--verbose | -v]`**:
+- **`forge dev [--verbose | -v] [--inspect | -i]`**:
   - Loads `forge.config.toml` from the current working directory.
   - Builds the static asset `axum::Router` serving `src/frontend/` (`/` -> `index.html`, `/<path>` -> matching file in `src/frontend/`, `404 Not Found` for missing files).
-  - Launches the desktop runtime via `forge_core::run_desktop_with_options(ForgeApp::new(config, router), DesktopOptions { devtools: true, verbose })`.
+  - Launches the desktop runtime via `forge_core::run_desktop_with_options(ForgeApp::new(config, router), DesktopOptions { devtools: true, inspect, verbose })`.
 - **`forge serve`**:
   - Loads `forge.config.toml` from the current working directory.
   - Builds the same static asset `axum::Router` serving `src/frontend/`.

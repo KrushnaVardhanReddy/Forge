@@ -30,6 +30,9 @@ enum Commands {
         /// Enable verbose protocol request/response logging
         #[arg(short, long)]
         verbose: bool,
+        /// Open WebView devtools inspector on startup
+        #[arg(short, long)]
+        inspect: bool,
     },
     /// Run the app as a web server (axum)
     Serve,
@@ -195,16 +198,21 @@ fn main() {
                 std::process::exit(1);
             }
         },
-        Commands::Dev { verbose } => {
+        Commands::Dev { verbose, inspect } => {
             let config = ForgeConfig::from_file(cwd.join("forge.config.toml")).unwrap_or_else(|e| {
                 eprintln!("Failed to load forge.config.toml: {e}");
                 std::process::exit(1);
             });
             let router = build_frontend_router(cwd.join("src/frontend"));
             let app = ForgeApp::new(config, router);
-            if let Err(err) =
-                forge_core::run_desktop_with_options(app, DesktopOptions { devtools: true, verbose })
-            {
+            if let Err(err) = forge_core::run_desktop_with_options(
+                app,
+                DesktopOptions {
+                    devtools: true,
+                    inspect,
+                    verbose,
+                },
+            ) {
                 eprintln!("Desktop runtime error: {err}");
                 std::process::exit(1);
             }
@@ -309,15 +317,53 @@ mod tests {
     }
 
     #[test]
-    fn parses_dev_verbose_flags() {
+    fn parses_dev_verbose_and_inspect_flags() {
         let cli_default = Cli::try_parse_from(["forge", "dev"]).expect("parse forge dev");
-        assert!(matches!(cli_default.command, Commands::Dev { verbose: false }));
+        assert!(matches!(
+            cli_default.command,
+            Commands::Dev {
+                verbose: false,
+                inspect: false
+            }
+        ));
 
         let cli_long =
             Cli::try_parse_from(["forge", "dev", "--verbose"]).expect("parse forge dev --verbose");
-        assert!(matches!(cli_long.command, Commands::Dev { verbose: true }));
+        assert!(matches!(
+            cli_long.command,
+            Commands::Dev {
+                verbose: true,
+                inspect: false
+            }
+        ));
 
         let cli_short = Cli::try_parse_from(["forge", "dev", "-v"]).expect("parse forge dev -v");
-        assert!(matches!(cli_short.command, Commands::Dev { verbose: true }));
+        assert!(matches!(
+            cli_short.command,
+            Commands::Dev {
+                verbose: true,
+                inspect: false
+            }
+        ));
+
+        let cli_inspect_long =
+            Cli::try_parse_from(["forge", "dev", "--inspect"]).expect("parse forge dev --inspect");
+        assert!(matches!(
+            cli_inspect_long.command,
+            Commands::Dev {
+                verbose: false,
+                inspect: true
+            }
+        ));
+
+        let cli_inspect_short =
+            Cli::try_parse_from(["forge", "dev", "-i"]).expect("parse forge dev -i");
+        assert!(matches!(
+            cli_inspect_short.command,
+            Commands::Dev {
+                verbose: false,
+                inspect: true
+            }
+        ));
     }
 }
