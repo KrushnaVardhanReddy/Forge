@@ -21,7 +21,7 @@ demo-serve: demo-create
 	cd "$(DEMO_DIR)" && $(CURDIR)/target/debug/forge serve
 
 demo-dev: demo-create
-	cd "$(DEMO_DIR)" && $(CURDIR)/target/debug/forge dev
+	cd "$(DEMO_DIR)" && WEBKIT_DISABLE_DMABUF_RENDERER=1 $(CURDIR)/target/debug/forge dev
 
 clean:
 	cargo clean

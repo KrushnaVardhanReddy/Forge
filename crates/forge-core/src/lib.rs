@@ -110,7 +110,20 @@ pub async fn dispatch_protocol_request(
         .map_err(|e| CoreError::Dispatch(e.to_string()))
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct DesktopOptions {
+    pub devtools: bool,
+    pub verbose: bool,
+}
+
 pub fn run_desktop(app: ForgeApp) -> Result<(), CoreError> {
+    run_desktop_with_options(app, DesktopOptions::default())
+}
+
+pub fn run_desktop_with_options(
+    app: ForgeApp,
+    options: DesktopOptions,
+) -> Result<(), CoreError> {
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
@@ -128,16 +141,37 @@ pub fn run_desktop(app: ForgeApp) -> Result<(), CoreError> {
 
     let router = app.router;
     let handle = runtime.handle().clone();
+    let verbose = options.verbose;
 
     let _webview = WebViewBuilder::new()
+        .with_devtools(options.devtools)
         .with_custom_protocol("forge".into(), move |_webview_id, request| {
             let router = router.clone();
+            let method = request.method().clone();
+            let uri = request.uri().clone();
+            if verbose {
+                eprintln!("[forge-core] -> {method} {uri}");
+            }
             match handle.block_on(dispatch_protocol_request(router, request)) {
-                Ok(res) => res.map(Into::into),
-                Err(err) => http::Response::builder()
-                    .status(500)
-                    .body(err.to_string().into_bytes().into())
-                    .unwrap_or_default(),
+                Ok(res) => {
+                    if verbose {
+                        eprintln!(
+                            "[forge-core] <- {method} {uri} {} ({} bytes)",
+                            res.status(),
+                            res.body().len()
+                        );
+                    }
+                    res.map(Into::into)
+                }
+                Err(err) => {
+                    if verbose {
+                        eprintln!("[forge-core] !! {method} {uri}: {err}");
+                    }
+                    http::Response::builder()
+                        .status(500)
+                        .body(err.to_string().into_bytes().into())
+                        .unwrap_or_default()
+                }
             }
         })
         .with_url("forge://app/")
@@ -186,6 +220,20 @@ mod tests {
                     },
                 ),
             )
+    }
+
+    #[test]
+    fn desktop_options_defaults_and_fields() {
+        let default_opts = DesktopOptions::default();
+        assert!(!default_opts.devtools);
+        assert!(!default_opts.verbose);
+
+        let custom_opts = DesktopOptions {
+            devtools: true,
+            verbose: true,
+        };
+        assert!(custom_opts.devtools);
+        assert!(custom_opts.verbose);
     }
 
     #[tokio::test]

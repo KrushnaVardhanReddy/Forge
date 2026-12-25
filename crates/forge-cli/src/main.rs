@@ -9,7 +9,7 @@ use axum::{
 };
 use clap::{Parser, Subcommand};
 use forge_config::ForgeConfig;
-use forge_core::ForgeApp;
+use forge_core::{DesktopOptions, ForgeApp};
 
 #[derive(Parser)]
 #[command(name = "forge", version, about = "Forge full-stack Rust & HTMX CLI")]
@@ -26,7 +26,11 @@ enum Commands {
         name: String,
     },
     /// Run the app in desktop mode (tao + wry)
-    Dev,
+    Dev {
+        /// Enable verbose protocol request/response logging
+        #[arg(short, long)]
+        verbose: bool,
+    },
     /// Run the app as a web server (axum)
     Serve,
 }
@@ -191,14 +195,16 @@ fn main() {
                 std::process::exit(1);
             }
         },
-        Commands::Dev => {
+        Commands::Dev { verbose } => {
             let config = ForgeConfig::from_file(cwd.join("forge.config.toml")).unwrap_or_else(|e| {
                 eprintln!("Failed to load forge.config.toml: {e}");
                 std::process::exit(1);
             });
             let router = build_frontend_router(cwd.join("src/frontend"));
             let app = ForgeApp::new(config, router);
-            if let Err(err) = forge_core::run_desktop(app) {
+            if let Err(err) =
+                forge_core::run_desktop_with_options(app, DesktopOptions { devtools: true, verbose })
+            {
                 eprintln!("Desktop runtime error: {err}");
                 std::process::exit(1);
             }
@@ -300,5 +306,18 @@ mod tests {
         assert_eq!(res_missing.status(), StatusCode::NOT_FOUND);
 
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn parses_dev_verbose_flags() {
+        let cli_default = Cli::try_parse_from(["forge", "dev"]).expect("parse forge dev");
+        assert!(matches!(cli_default.command, Commands::Dev { verbose: false }));
+
+        let cli_long =
+            Cli::try_parse_from(["forge", "dev", "--verbose"]).expect("parse forge dev --verbose");
+        assert!(matches!(cli_long.command, Commands::Dev { verbose: true }));
+
+        let cli_short = Cli::try_parse_from(["forge", "dev", "-v"]).expect("parse forge dev -v");
+        assert!(matches!(cli_short.command, Commands::Dev { verbose: true }));
     }
 }
