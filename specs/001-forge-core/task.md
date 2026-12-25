@@ -21,4 +21,4 @@
   - [x] Implement `create`, `dev`, `serve`, and static asset router (Green)
   - [x] Verify `cargo test -j 4` and `cargo clippy -j 4 -- -D warnings`
   - [ ] Local AI Review & commit
-- [ ] **Task 5: Phase 1 E2E verification (Desktop & Web targets)**
+- [x] **Task 5: Phase 1 E2E verification (Desktop & Web targets)**
