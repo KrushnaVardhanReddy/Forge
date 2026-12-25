@@ -17,5 +17,5 @@
 - [x] Tests for SSE endpoint and script injection
 
 ## Task 4: Phase 2 E2E
-- [ ] End-to-end test of `forge-web` + `forge-db` serving HTML & HTMX partials
+- [x] End-to-end test of `forge-web` + `forge-db` serving HTML & HTMX partials
 - [ ] Local AI Review & commit
