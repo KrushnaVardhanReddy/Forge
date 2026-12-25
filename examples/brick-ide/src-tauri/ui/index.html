@@ -16,28 +16,28 @@
       <span>BrickIDE</span>
       <span style="color: var(--muted); font-weight: 400;">Microkernel Core</span>
     </div>
-    <button type="button" class="quick-open-pill" title="Quick Open (Ctrl+P)" x-on:click="openPalette()">
+    <button type="button" class="quick-open-pill" title="Quick Open (Ctrl+P)" x-on:click="openPalette">
       <span>Search files &amp; commands…</span>
       <kbd>Ctrl+P</kbd>
     </button>
     <div class="toolbar">
-      <nav class="menubar" aria-label="Application menu bar" x-on:click.outside="closeMenu()">
+      <nav class="menubar" aria-label="Application menu bar" x-on:click.outside="closeMenu">
         <div class="menu" id="menu-file">
           <button
             type="button"
             class="menu-button"
             :aria-expanded="fileMenuExpanded"
-            x-on:click="toggleFileMenu()"
+            x-on:click="toggleFileMenu"
             x-text="fileMenuLabel"
           >File</button>
           <div class="menu-dropdown" x-show="isFileMenuOpen" x-cloak>
-            <button type="button" class="menu-item" x-on:click="newBuffer()">New Buffer</button>
-            <button type="button" class="menu-item" x-on:click="openFileModal()">Open File…</button>
-            <button type="button" class="menu-item" x-on:click="openWorkspaceModal()">Open Folder…</button>
-            <button type="button" class="menu-item" x-on:click="save()">Save</button>
-            <button type="button" class="menu-item" x-on:click="openSaveAsModal()">Save As…</button>
-            <button type="button" class="menu-item" x-on:click="closeActiveBuffer()">Close Buffer</button>
-            <button type="button" class="menu-item" x-on:click="revertActiveBuffer()">Revert Buffer</button>
+            <button type="button" class="menu-item" x-on:click="newBuffer">New Buffer</button>
+            <button type="button" class="menu-item" x-on:click="openFileModal">Open File…</button>
+            <button type="button" class="menu-item" x-on:click="openWorkspaceModal">Open Folder…</button>
+            <button type="button" class="menu-item" x-on:click="save">Save</button>
+            <button type="button" class="menu-item" x-on:click="openSaveAsModal">Save As…</button>
+            <button type="button" class="menu-item" x-on:click="closeActiveBuffer">Close Buffer</button>
+            <button type="button" class="menu-item" x-on:click="revertActiveBuffer">Revert Buffer</button>
           </div>
         </div>
         <div class="menu" id="menu-edit">
@@ -45,12 +45,12 @@
             type="button"
             class="menu-button"
             :aria-expanded="editMenuExpanded"
-            x-on:click="toggleEditMenu()"
+            x-on:click="toggleEditMenu"
             x-text="editMenuLabel"
           >Edit</button>
           <div class="menu-dropdown" x-show="isEditMenuOpen" x-cloak>
-            <button type="button" class="menu-item" x-on:click="undo()">Undo</button>
-            <button type="button" class="menu-item" x-on:click="redo()">Redo</button>
+            <button type="button" class="menu-item" x-on:click="undo">Undo</button>
+            <button type="button" class="menu-item" x-on:click="redo">Redo</button>
           </div>
         </div>
         <div class="menu" id="menu-view">
@@ -58,20 +58,20 @@
             type="button"
             class="menu-button"
             :aria-expanded="viewMenuExpanded"
-            x-on:click="toggleViewMenu()"
+            x-on:click="toggleViewMenu"
             x-text="viewMenuLabel"
           >View</button>
           <div class="menu-dropdown" x-show="isViewMenuOpen" x-cloak>
             <button
               type="button"
               class="menu-item"
-              x-on:click="toggleBricks()"
+              x-on:click="toggleBricks"
               x-text="brickManagerMenuLabel"
             >Show Brick Manager</button>
             <button
               type="button"
               class="menu-item"
-              x-on:click="toggleEvents()"
+              x-on:click="toggleEvents"
               x-text="eventBusMenuLabel"
             >Show Event Bus</button>
           </div>
@@ -82,10 +82,10 @@
 
   <main class="workspace">
     <nav class="activity-bar" aria-label="Activity Bar">
-      <button type="button" class="activity-btn" title="Explorer" x-on:click="hideBricks()">📁</button>
-      <button type="button" class="activity-btn" title="Search" x-on:click="openPalette()">🔍</button>
-      <button type="button" class="activity-btn" title="Source Control" x-on:click="toggleEvents()">⎇</button>
-      <button type="button" class="activity-btn" :class="bricksButtonClass" title="Bricks" x-on:click="toggleBricks()">🧱</button>
+      <button type="button" class="activity-btn" title="Explorer" x-on:click="hideBricks">📁</button>
+      <button type="button" class="activity-btn" title="Search" x-on:click="openPalette">🔍</button>
+      <button type="button" class="activity-btn" title="Source Control" x-on:click="toggleEvents">⎇</button>
+      <button type="button" class="activity-btn" :class="bricksButtonClass" title="Bricks" x-on:click="toggleBricks">🧱</button>
     </nav>
     <aside class="sidebar">
       <section id="brick-manager-panel" class="brick-panel" x-show="showBricks">
@@ -94,7 +94,7 @@
             <h3>Brick Manager</h3>
             <span class="brick-id">Pure Core · Explicit Load &amp; Slots</span>
           </div>
-          <button type="button" class="btn-ghost" x-on:click="refreshBricks()">Rescan</button>
+          <button type="button" class="btn-ghost" x-on:click="refreshBricks">Rescan</button>
         </div>
 
         <div class="brick-manager-list">
@@ -204,7 +204,7 @@
           placeholder="Start typing in BrickIDE..."
           x-show="showFallbackEditor"
           x-model="content"
-          x-on:input.debounce.75ms="syncBuffer()"
+          x-on:input.debounce.75ms="syncBuffer"
         ></textarea>
       </section>
 
