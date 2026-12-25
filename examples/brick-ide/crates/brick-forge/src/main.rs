@@ -505,24 +505,16 @@ async fn mcp_logs(State(state): State<AppState>) -> (StatusCode, Json<Value>) {
     }
 }
 
-#[tokio::main]
-async fn main() {
+fn main() {
     let web_mode = std::env::args().any(|arg| arg == "--web");
     let config = load_config();
     let state = AppState::new(detect_workspace_root());
-    state
-        .mcp
-        .push_log(format!(
-            "BrickIDE starting (mode={})",
-            if web_mode { "web" } else { "desktop" }
-        ))
-        .await;
-
     let router = build_router(state);
     let app = ForgeApp::new(config, router);
 
     if web_mode {
-        if let Err(err) = app.run_web().await {
+        let rt = tokio::runtime::Runtime::new().expect("failed to create tokio runtime");
+        if let Err(err) = rt.block_on(app.run_web()) {
             eprintln!("BrickIDE web error: {err}");
             std::process::exit(1);
         }
