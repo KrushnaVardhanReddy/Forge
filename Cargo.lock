@@ -911,6 +911,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "aa9a19cbb55df58761df49b23516a86d432839add4af60fc256da840f66ed35b"
 
 [[package]]
+name = "forge-bridge"
+version = "0.1.0"
+dependencies = [
+ "forge-config",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.24",
+]
+
+[[package]]
 name = "forge-cli"
 version = "0.1.0"
 dependencies = [
@@ -956,6 +966,19 @@ dependencies = [
  "forge-config",
  "libsql",
  "tempfile",
+ "thiserror 2.0.24",
+ "tokio",
+]
+
+[[package]]
+name = "forge-mcp"
+version = "0.1.0"
+dependencies = [
+ "forge-config",
+ "forge-db",
+ "libsql",
+ "serde",
+ "serde_json",
  "thiserror 2.0.24",
  "tokio",
 ]

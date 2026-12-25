@@ -5,5 +5,7 @@ members = [
     "crates/forge-core",
     "crates/forge-db",
     "crates/forge-web",
+    "crates/forge-bridge",
+    "crates/forge-mcp",
     "crates/forge-cli",
 ]
