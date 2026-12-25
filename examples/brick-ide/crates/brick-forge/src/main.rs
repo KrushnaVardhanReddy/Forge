@@ -560,4 +560,57 @@ mod tests {
         .expect("response");
         assert_eq!(buffers_res.status(), StatusCode::OK);
     }
+
+    #[tokio::test]
+    async fn all_ui_and_api_endpoints_respond() {
+        let state = AppState::new(None);
+        state.mcp.push_log("endpoint test log").await;
+        let app = build_router(state);
+
+        let get_routes = [
+            "/",
+            "/shell.css",
+            "/shell.js",
+            "/vendor/htmx.min.js",
+            "/vendor/alpine.min.js",
+            "/api/buffers",
+            "/api/buffers/active",
+            "/api/slots/left-sidebar",
+            "/api/bricks",
+            "/api/events",
+            "/__forge/mcp/logs",
+        ];
+
+        for uri in get_routes {
+            let res = forge_core::dispatch_protocol_request(
+                app.clone(),
+                Request::builder()
+                    .uri(uri)
+                    .body(Vec::new())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+            assert_eq!(res.status(), StatusCode::OK, "GET {uri} should return 200 OK");
+        }
+
+        let cmd_res = forge_core::dispatch_protocol_request(
+            app,
+            Request::builder()
+                .method("POST")
+                .uri("/api/command")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(
+                    serde_json::to_vec(&json!({
+                        "command": "core.list_buffers",
+                        "payload": {}
+                    }))
+                    .expect("json body"),
+                )
+                .expect("request"),
+        )
+        .await
+        .expect("response");
+        assert_eq!(cmd_res.status(), StatusCode::OK, "POST /api/command should return 200 OK");
+    }
 }
