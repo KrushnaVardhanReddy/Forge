@@ -176,8 +176,7 @@ fn build_frontend_router(frontend_dir: PathBuf) -> Router {
         .with_state(frontend_dir)
 }
 
-#[tokio::main]
-async fn main() {
+fn main() {
     let cli = Cli::parse();
     let cwd = std::env::current_dir().unwrap_or_else(|e| {
         eprintln!("Failed to determine current directory: {e}");
@@ -213,7 +212,11 @@ async fn main() {
             println!("Serving Forge app at http://{addr}");
             let router = build_frontend_router(cwd.join("src/frontend"));
             let app = ForgeApp::new(config, router);
-            if let Err(err) = app.run_web().await {
+            let rt = tokio::runtime::Runtime::new().unwrap_or_else(|e| {
+                eprintln!("Failed to initialize async runtime: {e}");
+                std::process::exit(1);
+            });
+            if let Err(err) = rt.block_on(app.run_web()) {
                 eprintln!("Web server error: {err}");
                 std::process::exit(1);
             }
