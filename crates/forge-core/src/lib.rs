@@ -179,6 +179,7 @@ pub fn run_desktop_with_options(
         .build(&window)
         .map_err(|e| CoreError::WebView(e.to_string()))?;
 
+    #[cfg(debug_assertions)]
     if options.inspect {
         webview.open_devtools();
     }
