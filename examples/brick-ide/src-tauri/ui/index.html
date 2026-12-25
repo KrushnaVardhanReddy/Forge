@@ -83,7 +83,7 @@
 
   <main class="workspace">
     <nav class="activity-bar" aria-label="Activity Bar">
-      <button type="button" class="activity-btn" title="Explorer" x-on:click="hideBricks">📁</button>
+      <button type="button" class="activity-btn" title="Explorer" x-on:click="openExplorer">📁</button>
       <button type="button" class="activity-btn" title="Search" x-on:click="openPalette">🔍</button>
       <button type="button" class="activity-btn" title="Source Control" x-on:click="toggleEvents">⎇</button>
       <button type="button" class="activity-btn" :class="bricksButtonClass" title="Bricks" x-on:click="toggleBricks">🧱</button>
@@ -151,7 +151,7 @@
       <div class="slot-label">Slot: LeftSidebar</div>
       <div
         id="slot-left-sidebar-host"
-        hx-get="/slots/left-sidebar"
+        hx-get="/api/explorer"
         hx-trigger="load, brick:slot-refresh from:body"
         hx-target="#slot-left-sidebar-host"
         hx-swap="innerHTML"

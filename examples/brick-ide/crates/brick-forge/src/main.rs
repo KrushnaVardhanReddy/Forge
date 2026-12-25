@@ -128,6 +128,8 @@ fn build_router(state: AppState) -> Router {
         .route("/api/bricks/slot", post(set_brick_slot))
         .route("/api/command", post(dispatch_command))
         .route("/api/events", get(recent_events))
+        .route("/api/explorer", get(list_explorer))
+        .route("/api/explorer/open", post(open_explorer_file))
         .layer(middleware::from_fn_with_state(
             state.clone(),
             log_api_errors,
@@ -502,6 +504,95 @@ async fn recent_events(State(state): State<AppState>) -> Json<Value> {
     Json(json!(events))
 }
 
+fn escape_html(input: &str) -> String {
+    input
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&#x27;")
+}
+
+async fn list_explorer(State(state): State<AppState>) -> Html<String> {
+    let files = state.host.list_workspace_files();
+    if files.is_empty() {
+        return Html(
+            "<ul class=\"explorer-list\"><li class=\"explorer-empty\">No workspace files found.</li></ul>"
+                .to_string(),
+        );
+    }
+
+    let mut html = String::from("<ul class=\"explorer-list\">");
+    for file in files {
+        let escaped_text = escape_html(&file);
+        let vals_json = serde_json::json!({ "path": file }).to_string();
+        let escaped_vals = escape_html(&vals_json);
+        html.push_str(&format!(
+            "<li class=\"explorer-item\"><button type=\"button\" class=\"explorer-file\" hx-post=\"/api/explorer/open\" hx-vals=\"{escaped_vals}\" hx-swap=\"none\">{escaped_text}</button></li>"
+        ));
+    }
+    html.push_str("</ul>");
+    Html(html)
+}
+
+#[derive(Deserialize)]
+struct OpenExplorerFileRequest {
+    path: String,
+}
+
+async fn open_explorer_file(
+    State(state): State<AppState>,
+    req: Request,
+) -> (StatusCode, Json<Value>) {
+    use axum::extract::FromRequest;
+
+    let is_json = req
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|ct| ct.contains("application/json"));
+
+    let parsed: Result<OpenExplorerFileRequest, String> = if is_json {
+        Json::<OpenExplorerFileRequest>::from_request(req, &state)
+            .await
+            .map(|Json(v)| v)
+            .map_err(|e| e.to_string())
+    } else {
+        axum::Form::<OpenExplorerFileRequest>::from_request(req, &state)
+            .await
+            .map(|axum::Form(v)| v)
+            .map_err(|e| e.to_string())
+    };
+
+    let payload = match parsed {
+        Ok(p) => p,
+        Err(err) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({ "error": format!("invalid explorer open request: {err}") })),
+            );
+        }
+    };
+
+    match state
+        .host
+        .bus()
+        .dispatch_command("core.open_file", json!({ "path": payload.path }))
+    {
+        Ok(res) => {
+            state
+                .mcp
+                .push_log(format!("[action] core.open_file: {}", payload.path))
+                .await;
+            (StatusCode::OK, Json(res))
+        }
+        Err(err) => (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": err.to_string() })),
+        ),
+    }
+}
+
 async fn mcp_logs(State(state): State<AppState>) -> (StatusCode, Json<Value>) {
     match state.mcp.call_tool("forge.debug.logs", json!({})).await {
         Ok(val) => (StatusCode::OK, Json(val)),
@@ -719,5 +810,65 @@ mod tests {
         .await
         .expect("response");
         assert_eq!(cmd_res.status(), StatusCode::OK, "POST /api/command should return 200 OK");
+    }
+
+    #[tokio::test]
+    async fn explorer_lists_workspace_files_and_opens_file() {
+        let dir = std::env::temp_dir().join(format!(
+            "brick-forge-explorer-test-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("create tempdir");
+        std::fs::write(dir.join("hello.txt"), "hello world\n").expect("write file");
+
+        let state = AppState::new(Some(dir.clone()));
+        let app = build_router(state);
+
+        let list_res = forge_core::dispatch_protocol_request(
+            app.clone(),
+            Request::builder()
+                .uri("/api/explorer")
+                .body(Vec::new())
+                .expect("request"),
+        )
+        .await
+        .expect("response");
+        assert_eq!(list_res.status(), StatusCode::OK);
+        let html = String::from_utf8_lossy(list_res.body());
+        assert!(html.contains("<ul class=\"explorer-list\">"));
+        assert!(html.contains("hello.txt"));
+        assert!(html.contains("hx-post=\"/api/explorer/open\""));
+
+        let open_res = forge_core::dispatch_protocol_request(
+            app.clone(),
+            Request::builder()
+                .method("POST")
+                .uri("/api/explorer/open")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(
+                    serde_json::to_vec(&json!({ "path": "hello.txt" }))
+                        .expect("json body"),
+                )
+                .expect("request"),
+        )
+        .await
+        .expect("response");
+        assert_eq!(open_res.status(), StatusCode::OK);
+
+        let active_res = forge_core::dispatch_protocol_request(
+            app,
+            Request::builder()
+                .uri("/api/buffers/active")
+                .body(Vec::new())
+                .expect("request"),
+        )
+        .await
+        .expect("response");
+        assert_eq!(active_res.status(), StatusCode::OK);
+        let active: Value = serde_json::from_slice(active_res.body()).expect("json");
+        assert_eq!(active["content"], "hello world\n");
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

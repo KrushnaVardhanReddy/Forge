@@ -185,6 +185,16 @@
         hideBricks() {
           this.showBricks = false;
         },
+        openExplorer() {
+          this.showBricks = false;
+          this.showLeftSidebar = true;
+          if (window.htmx) {
+            window.htmx.ajax("GET", "/api/explorer", {
+              target: "#slot-left-sidebar-host",
+              swap: "innerHTML",
+            });
+          }
+        },
         toggleEvents() {
           this.showEvents = !this.showEvents;
         },
@@ -250,6 +260,13 @@
           }
 
           await this.refreshBricks();
+
+          document.addEventListener("htmx:afterRequest", (evt) => {
+            const path = evt.detail?.pathInfo?.requestPath || "";
+            if (path === "/api/explorer/open" && evt.detail?.successful) {
+              this.refreshEditor();
+            }
+          });
 
           window.addEventListener("keydown", (evt) => {
             if (evt.key === "Escape") {
@@ -435,6 +452,13 @@
               });
             }
             await this.refreshBricks();
+
+          document.addEventListener("htmx:afterRequest", (evt) => {
+            const path = evt.detail?.pathInfo?.requestPath || "";
+            if (path === "/api/explorer/open" && evt.detail?.successful) {
+              this.refreshEditor();
+            }
+          });
             document.body.dispatchEvent(new CustomEvent("brick:slot-refresh"));
           } catch (err) {
             console.error("Brick lifecycle toggle error:", err);
@@ -450,6 +474,13 @@
               }),
             });
             await this.refreshBricks();
+
+          document.addEventListener("htmx:afterRequest", (evt) => {
+            const path = evt.detail?.pathInfo?.requestPath || "";
+            if (path === "/api/explorer/open" && evt.detail?.successful) {
+              this.refreshEditor();
+            }
+          });
             document.body.dispatchEvent(new CustomEvent("brick:slot-refresh"));
           } catch (err) {
             console.error("Brick slot change error:", err);
