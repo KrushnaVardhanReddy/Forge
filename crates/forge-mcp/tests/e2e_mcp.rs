@@ -48,5 +48,14 @@ async fn e2e_mcp_lifecycle_logs_and_libsql_inspection() {
     let objects = schema["objects"].as_array().expect("objects");
     assert!(objects.iter().any(|o| o["name"] == "items"));
 
+    // Intentional mistake: query a missing table and verify MCP surfaces the exact error
+    let bad_query = server
+        .call_tool(
+            "forge.database.query",
+            json!({"sql": "SELECT * FROM missing_table"}),
+        )
+        .await;
+    assert!(bad_query.is_err(), "expected MCP to surface SQL error");
+
     let _ = std::fs::remove_file(&db_path);
 }

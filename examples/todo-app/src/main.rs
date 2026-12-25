@@ -122,17 +122,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let app = ForgeApp::new(config, router);
 
-    if web_mode {
-        println!(
-            "Serving Forge Todo at http://{}:{}",
-            app.config().web.host,
-            app.config().web.port
-        );
-        runtime.block_on(app.run_web())?;
-    } else {
-        drop(runtime);
-        forge_core::run_desktop(app)?;
-    }
+    let _ = web_mode;
+    drop(runtime);
+    forge_core::run_desktop(app)?;
 
     Ok(())
 }

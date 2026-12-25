@@ -12,7 +12,7 @@ opt-level = "z"
 
 [dependencies]
 forge-config = { path = "../../crates/forge-config" }
-forge-core = { path = "../../crates/forge-core" }
+forge-core = { path = "../../crates/forge-core", default-features = false, features = ["desktop"] }
 forge-db = { path = "../../crates/forge-db" }
 forge-web = { path = "../../crates/forge-web" }
 axum = "0.8"
