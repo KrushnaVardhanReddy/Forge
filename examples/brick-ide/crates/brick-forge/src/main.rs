@@ -1,8 +1,8 @@
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-use axum::extract::{Path, Request, State};
+use axum::extract::{Path, Query, Request, State};
 use axum::http::{header, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{Html, IntoResponse, Response};
@@ -218,8 +218,55 @@ async fn serve_alpine_js() -> Response {
         .into_response()
 }
 
-async fn render_palette() -> Html<&'static str> {
-    Html(r#"<div class="palette-results"><div class="palette-empty">Type a command or file name...</div></div>"#)
+async fn render_palette(
+    State(state): State<AppState>,
+    Query(params): Query<HashMap<String, String>>,
+) -> Html<String> {
+    let query = params
+        .get("q")
+        .map(|s| s.trim().to_lowercase())
+        .unwrap_or_default();
+
+    let mut html = String::from(r#"<div class="palette-results">"#);
+    let mut count = 0;
+
+    for file in state
+        .host
+        .list_workspace_files()
+        .into_iter()
+        .filter(|f| query.is_empty() || f.to_lowercase().contains(&query))
+        .take(15)
+    {
+        let escaped_file = escape_html(&file);
+        let vals_json = json!({ "path": file }).to_string();
+        let escaped_vals = escape_html(&vals_json);
+        html.push_str(&format!(
+            r#"<button class="palette-item" hx-post="/api/explorer/open" hx-vals="{escaped_vals}" hx-swap="none">{escaped_file}</button>"#,
+        ));
+        count += 1;
+    }
+
+    for cmd in state
+        .host
+        .bus()
+        .registered_commands()
+        .into_iter()
+        .filter(|c| query.is_empty() || c.command.to_lowercase().contains(&query))
+        .take(10)
+    {
+        let escaped_cmd = escape_html(&cmd.command);
+        html.push_str(&format!(
+            r#"<div class="palette-item palette-command">{escaped_cmd}</div>"#,
+        ));
+        count += 1;
+    }
+
+    if count == 0 {
+        html.push_str(r#"<div class="palette-empty">No matching files or commands</div>"#);
+    }
+
+    html.push_str("</div>");
+    Html(html)
 }
 
 async fn list_buffers(State(state): State<AppState>) -> Json<Value> {
@@ -868,6 +915,34 @@ mod tests {
         assert_eq!(active_res.status(), StatusCode::OK);
         let active: Value = serde_json::from_slice(active_res.body()).expect("json");
         assert_eq!(active["content"], "hello world\n");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn palette_filters_files_by_query() {
+        let dir = std::env::temp_dir().join(format!("brick_palette_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("create temp dir");
+        std::fs::write(dir.join("Cargo.toml"), "[package]\nname = \"demo\"\n").expect("write Cargo.toml");
+        std::fs::write(dir.join("README.md"), "# Demo\n").expect("write README.md");
+
+        let state = AppState::new(Some(dir.clone()));
+        let app = build_router(state);
+
+        let res = forge_core::dispatch_protocol_request(
+            app,
+            Request::builder()
+                .uri("/palette?q=Cargo")
+                .body(Vec::new())
+                .expect("request"),
+        )
+        .await
+        .expect("response");
+        assert_eq!(res.status(), StatusCode::OK);
+        let body = String::from_utf8_lossy(res.body());
+        assert!(body.contains("Cargo.toml"));
+        assert!(!body.contains("README.md"));
 
         let _ = std::fs::remove_dir_all(&dir);
     }
