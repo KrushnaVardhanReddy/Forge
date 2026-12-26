@@ -391,3 +391,51 @@
   padding: 0 0.45rem;
   border-left: 1px solid var(--border);
 }
+
+.explorer-tree {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.tree-dir {
+  display: block;
+}
+.tree-summary {
+  cursor: pointer;
+  list-style: none;
+  padding: 3px 6px;
+  font-size: 12.5px;
+  border-radius: 4px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  user-select: none;
+}
+.tree-summary::-webkit-details-marker {
+  display: none;
+}
+.tree-summary:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+.tree-children {
+  padding-left: 12px;
+  border-left: 1px solid rgba(255, 255, 255, 0.06);
+}
+.tree-file {
+  display: block;
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: none;
+  border-radius: 4px;
+  padding: 3px 8px;
+  font-size: 12.5px;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tree-file:hover {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: transparent;
+}

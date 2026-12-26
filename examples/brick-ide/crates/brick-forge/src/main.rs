@@ -560,25 +560,66 @@ fn escape_html(input: &str) -> String {
         .replace('\'', "&#x27;")
 }
 
+#[derive(Default)]
+struct ExplorerTreeNode {
+    dirs: std::collections::BTreeMap<String, ExplorerTreeNode>,
+    files: Vec<(String, String)>,
+}
+
+impl ExplorerTreeNode {
+    fn insert(&mut self, full_path: &str) {
+        let mut parts = full_path.split('/').filter(|s| !s.is_empty()).peekable();
+        let mut current = self;
+        while let Some(part) = parts.next() {
+            if parts.peek().is_none() {
+                current
+                    .files
+                    .push((part.to_string(), full_path.to_string()));
+            } else {
+                current = current.dirs.entry(part.to_string()).or_default();
+            }
+        }
+    }
+
+    fn render(&self, out: &mut String) {
+        for (dir_name, child) in &self.dirs {
+            let escaped_dir = escape_html(dir_name);
+            out.push_str(&format!(
+                "<details class=\"tree-dir\"><summary class=\"tree-summary\">📁 {escaped_dir}</summary><div class=\"tree-children\">"
+            ));
+            child.render(out);
+            out.push_str("</div></details>");
+        }
+        let mut files = self.files.clone();
+        files.sort_by(|a, b| a.0.cmp(&b.0));
+        for (file_name, full_path) in files {
+            let escaped_name = escape_html(&file_name);
+            let vals_json = serde_json::json!({ "path": full_path }).to_string();
+            let escaped_vals = escape_html(&vals_json);
+            out.push_str(&format!(
+                "<button type=\"button\" class=\"tree-file\" hx-post=\"/api/explorer/open\" hx-vals='{escaped_vals}' hx-swap=\"none\">📄 {escaped_name}</button>"
+            ));
+        }
+    }
+}
+
 async fn list_explorer(State(state): State<AppState>) -> Html<String> {
     let files = state.host.list_workspace_files();
     if files.is_empty() {
         return Html(
-            "<ul class=\"explorer-list\"><li class=\"explorer-empty\">No workspace files found.</li></ul>"
+            "<div class=\"explorer-tree\"><div class=\"explorer-empty\">No workspace files found.</div></div>"
                 .to_string(),
         );
     }
 
-    let mut html = String::from("<ul class=\"explorer-list\">");
+    let mut root = ExplorerTreeNode::default();
     for file in files {
-        let escaped_text = escape_html(&file);
-        let vals_json = serde_json::json!({ "path": file }).to_string();
-        let escaped_vals = escape_html(&vals_json);
-        html.push_str(&format!(
-            "<li class=\"explorer-item\"><button type=\"button\" class=\"explorer-file\" hx-post=\"/api/explorer/open\" hx-vals=\"{escaped_vals}\" hx-swap=\"none\">{escaped_text}</button></li>"
-        ));
+        root.insert(&file);
     }
-    html.push_str("</ul>");
+
+    let mut html = String::from("<div class=\"explorer-tree\">");
+    root.render(&mut html);
+    html.push_str("</div>");
     Html(html)
 }
 
@@ -866,8 +907,9 @@ mod tests {
             std::process::id()
         ));
         let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).expect("create tempdir");
-        std::fs::write(dir.join("hello.txt"), "hello world\n").expect("write file");
+        std::fs::create_dir_all(dir.join("bricks")).expect("create tempdir");
+        std::fs::write(dir.join("Cargo.toml"), "[package]\nname = \"demo\"\n").expect("write Cargo.toml");
+        std::fs::write(dir.join("bricks/hello.txt"), "hello world\n").expect("write file");
 
         let state = AppState::new(Some(dir.clone()));
         let app = build_router(state);
@@ -883,7 +925,9 @@ mod tests {
         .expect("response");
         assert_eq!(list_res.status(), StatusCode::OK);
         let html = String::from_utf8_lossy(list_res.body());
-        assert!(html.contains("<ul class=\"explorer-list\">"));
+        assert!(html.contains("<div class=\"explorer-tree\">"));
+        assert!(html.contains("<details class=\"tree-dir\"><summary class=\"tree-summary\">📁 bricks</summary>"));
+        assert!(html.contains("Cargo.toml"));
         assert!(html.contains("hello.txt"));
         assert!(html.contains("hx-post=\"/api/explorer/open\""));
 
@@ -894,7 +938,7 @@ mod tests {
                 .uri("/api/explorer/open")
                 .header(header::CONTENT_TYPE, "application/json")
                 .body(
-                    serde_json::to_vec(&json!({ "path": "hello.txt" }))
+                    serde_json::to_vec(&json!({ "path": "bricks/hello.txt" }))
                         .expect("json body"),
                 )
                 .expect("request"),
